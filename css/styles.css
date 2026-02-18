@@ -114,6 +114,22 @@ hr {
     max-width: 1200px;
 }
 
+.about-me {
+    display: flex;
+    flex-direction: row;
+    gap: 50px;
+    align-items: center;
+    color: var(--article-color-text);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+.contact {
+    color: var(--article-color-text);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
 .filter-section {
     display: flex;
     gap: 12px;
