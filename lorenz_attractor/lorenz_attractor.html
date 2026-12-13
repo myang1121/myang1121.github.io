@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lorenz Attractor Visualizer | Michelle Yang</title>
+    <link rel="icon" type="image/png" href="../images/girl_cat_computer.png">
+    <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+    <header id="header">
+        <nav class="navigation-bar">
+            <div class="nav-left">
+                <img class="nav-avatar" src="../images/girl_cat_computer.png" alt="girl cat computer" width="173px" height="auto">
+                <h1 class="nav-title">Michelle Yang</h1>
+            </div>
+            <div class="nav-right">
+                <a class="nav-link active" href="../index.html">Projects</a>
+                <a class="nav-link" href="../notes.html">Notes</a>
+                <a class="nav-link" href="../blog.html">Blog</a>
+                <a class="nav-link" href="../about.html">About</a>
+                <a class="nav-link" href="../others.html">Others</a>
+            </div>
+        </nav>
+    </header>
+    <hr>
+    <main id="main-content">
+        <article class="project-article" id="top">
+            <header class="project-header">
+                <h1 class="project-main-title">Lorenz Attractor Visualizer</h1>
+            </header>
+            <figure class="project-hero">
+                <div class="project-hero-media">
+                    <iframe width="560" height="315" src="https://www.youtube.com/embed/g11oLEIU5hs?si=HqbvtpFy--BqA88c" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                </div>
+                <figcaption class="project-hero-caption">Lorenz Attractor Visualizer on Cyclone V DE1-SoC FPGA Demonstration Video</figcaption>
+            </figure>
+            <section class="project-section" id="introduction">
+                <h2 class="section-title">Introduction</h2>
+                <h3 class="sub-section-title"><u>Objective</u></h3>
+                <div class="section-content">
+                    <p>
+                        I built a Digital Differential Analyzer (DDA) in Verilog that integrates the Lorenz System. The synthesizable Verilog solver was first tested in ModelSim, where the output state variables (x, y, z) and simulated waveforms were compared against a Python reference implementation, before loading the design onto the FPGA. After verifying that the simulation matched the Python results, I added the integrator and multiplier modules to the FPGA Verilog file and instantiated the integrator module in the top-level module.
+                    </p>
+                    <p>
+                        PIO ports were instantiated using Altera IP in Platform Designer (formerly Qsys) to enable communication between the ARM processor and the FPGA. The ARM outputs the clock signal, reset signal, and user-defined initial conditions and parameters to the FPGA through the lightweight AXI bus. The FPGA then outputs the state variables (x, y, z) back to the ARM for the VGA screen to read and plot. Pixel information was stored in SDRAM, which the ARM accessed through memory-mapped I/O to render the three 2D projections of the Lorenz attractor. Users define initial conditions and parameters through a command-line interface implemented in C, which converts floating-point values to 7.20 fixed-point format before sending them to the FPGA.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Mathematical Background</u></h3>
+                <div class="section-content">
+                    <p>
+                        The Lorenz system is a set of three coupled, first-order, nonlinear differential equations:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig1.png" alt="Lorenz system 1st order DEQ">
+                          <figcaption><strong>Figure 1:</strong> Lorenz system 1st order DEQ</figcaption>
+                    </figure>
+                    <p>
+                        σ (sigma), ρ (rho), and β (beta) are the system parameters. x, y, and z are the state variables.
+                    </p>
+                    <p>
+                        To implement these continuous differential equations on digital hardware, I discretized them using Euler's method for numerical integration. Euler's method approximates the derivative as a finite difference and updates the state variables at the next time step, dt. Substituting the Lorenz equations yields:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig2.png" alt="Iteration of the Lorenz System">
+                          <figcaption><strong>Figure 2:</strong> Iteration of the Lorenz System</figcaption>
+                    </figure>
+                    <p>
+                        The Lorenz system demonstrates extreme sensitivity to initial conditions. Even tiny differences in starting values can lead to drastically different trajectories over time, making long-term prediction unpredictable without running a simulation. Despite this unpredictability, the system is deterministic: given the same initial conditions, it will always produce the same output. The trajectories are attracted to a strange attractor, creating the famous "butterfly" pattern in phase space.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="design">
+                <h2 class="section-title">Design</h2>
+                <h3 class="sub-section-title"><u>Overview of Design</u></h3>
+                <div class="section-content">
+                    <p>
+                        The system architecture divides responsibilities between the FPGA and the ARM processor. The FPGA handles the computationally intensive numerical integration using custom fixed-point arithmetic hardware, while the ARM manages VGA graphics rendering, user input processing, and runtime parameter control. Communication occurs through memory-mapped Parallel I/O (PIO) ports connected via the Avalon bus system, with the VGA driver using SDRAM for pixel storage.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig3.png" alt="ARM to FPGA communication diagram, from Snow Day lecture recording">
+                        <figcaption><strong>Figure 3:</strong> ARM to FPGA communication diagram, from Snow Day lecture recording</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig4.png" alt="Communication between the FPGA, ARM, off-chip SDRAM, and VGA">
+                        <figcaption><strong>Figure 4:</strong> Communication between the FPGA, ARM, off-chip SDRAM, and VGA</figcaption>
+                    </figure>
+                    <h3 class="sub-section-title"><u>RTL-level Description</u></h3>
+                    <p>
+                        The FPGA hardware clock (CLOCK_50) and button press (~KEY[0]) were originally used as the clock and reset signals for the integrator during initial development. This allowed me to verify the core integration functionality in isolation before adding ARM-FPGA communication.
+                    </p>
+                    <p>
+                        The integrator initially used hardcoded initial conditions and parameters: σ = 10, β = 8/3, ρ = 28, dt = 1/256, x(0) = -1, y(0) = 0.1, z(0) = 25. These are the standard parameter values that produce the famous Lorenz butterfly attractor. I chose dt = 1/256 because it can be implemented in hardware through a right shift operation (>> 8), avoiding the need for expensive division circuits. This configuration produces the characteristic butterfly curve when integrated over time. The system was later modified to accept arbitrary initial conditions and parameter values communicated through PIO ports from the ARM, as defined by the user through the command-line interface.
+                    </p>
+                    <p>
+                        Next, I generated SignalTap II logic analyzer captures and compared them with the ModelSim waveforms. An interesting observation emerged: because Python uses floating-point arithmetic while my Verilog implementation uses 7.20 fixed-point, the trajectories diverge over time. The Lorenz system's extreme sensitivity to initial conditions causes small numerical differences to compound exponentially, making the Python and ModelSim waveforms look increasingly different over time. However, the ModelSim simulation and SignalTap waveforms remained identical because both use the same 7.20 fixed-point representation.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig5.png" alt="Python outputs the first 100 XYZ values, and I compared them with the modelSim values">
+                        <figcaption><strong>Figure 5:</strong> Python outputs the first 100 XYZ values, and I compared them with the modelSim values</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig6_a.png" alt="Python implementation graphs 2d">
+                        <img src="./images/fig6_b.png" alt="Python implementation graphs 3d">
+                        <figcaption><strong>Figure 6:</strong> Python implementation graphs</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig7.png" alt="Communication between the FPGA, ARM, off-chip SDRAM, and VGA">
+                        <figcaption><strong>Figure 7:</strong> ModelSim simulated wave</figcaption>
+                    </figure>
+                    <p>
+                        A subtle gotcha about SignalTap is that the KEY buttons on the DE1-SoC are active-low. It read 0 when pressed. In my Verilog instantiation, I used ~KEY[0] to invert this logic. But in SignalTap, the inversion doesn't persist in the captured signal, so I had to configure the trigger to capture on KEY[0] directly, triggering on the falling edge to detect button presses.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig8.png" alt="SignalTap (I compared many SignalTap values at different time instances to corresponding modelSim values, and they match)">
+                        <figcaption><strong>Figure 8:</strong> SignalTap (I compared many SignalTap values at different time instances to corresponding modelSim values, and they match)</figcaption>
+                    </figure>
+                    <p>
+                        I changed from CLOCK_50 and ~KEY[0] to pio clock and reset because the FPGA runs at 50 million times per second, but the ARM does graphics at a much slower rate, so it will grab the xyz values occasionally (asynchronous to FPGA) and then graph them. I will end up with a scatter plot, and end up sampling trajectory, instead.
+                    </p>
+                    <p>
+                        With the clock based on PIO control, the C program follows a synchronized sequence: step the integrator (send one clock pulse), grab the xyz values, plot the point, step the integrator again, plot it, and repeat. This ensures every integrated point is plotted, producing an actual smooth trajectory rather than a disconnected scatter plot.
+                    </p>
+                    <p>
+                        I named the PIO ports from the perspective of the ARM processor. From the ARM's viewpoint, the clock, reset, initial conditions, and parameters are outputs sent to the FPGA, while the state variables x, y, and z are inputs received from the FPGA.
+                    </p>
+                    <h3 class="sub-section-title"><u>Software Design</u></h3>
+                    <p>
+                        The ARM software generates the clock and reset signals that control the FPGA integrator through memory-mapped PIOs.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig9.png" alt="Reset and toggle the clock of the FGA state machine in C">
+                        <figcaption><strong>Figure 9:</strong> Reset and toggle the clock of the FGA state machine in C</figcaption>
+                    </figure>
+                    <p>
+                        First, the clock is set to LOW, and the reset signal is pulsed LOW, then HIGH. According to my Verilog implementation, the integrator loads initial conditions when the reset is LOW during a positive clock edge. By toggling reset LOW then HIGH before generating the positive clock edge, the system enters and exits the reset state. When the clock transitions from LOW to HIGH, the integrator loads the initial condition values (x0, y0, z0) that were previously written to the PIOs.
+                    </p>
+                    <p>
+                        After the reset sequence, reset remains HIGH for normal operation. Every subsequent clock pulse (toggling from 1 to 0) causes the integrator to compute one integration step, updating the state variables according to the Lorenz equations. This synchronized approach ensures that the ARM can control exactly when the FPGA advances its state, allowing the graphics rendering to stay in sync with the numerical integration.
+                    </p>
+                    <p>
+                        Initially, I made an error by leaving reset LOW at the end of the sequence. This caused the integrator to continuously reload initial conditions on every clock pulse instead of integrating forward in time. On the VGA screen, this manifested as three static colored dots (red, green, blue) at the initial positions that never evolved into the butterfly trajectory. The fix was to ensure reset remains HIGH after initialization, allowing normal integration to proceed.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig10.png" alt="Static dot (not very visible in image)">
+                        <figcaption><strong>Figure 10:</strong> Static dot (not very visible in image)</figcaption>
+                    </figure>
+                    <p>
+                        I used POSIX threads (pthreads) in the C code to handle concurrent operations. The architecture consists of three threads:
+                    </p>
+                    <ol>
+                        <li>
+                            <strong>Reset thread:</strong> Waits for a reset command, prompts the user for initial conditions and parameters, converts floating-point values to 7.20 fixed-point format, writes them to the FPGA via PIOs, executes the reset sequence, and clears the VGA screen.
+                        </li>
+                        <li>
+                            <strong>User input thread:</strong> Provides a command-line interface for runtime control (f=faster, s=slower, p=pause, r=resume, c=clear, sigma/rho/beta=change parameters, reset=reset).
+                        </li>
+                        <li>
+                            <strong>Integrator thread:</strong> Continuously clocks the FPGA, reads state variables, and draws line segments on the VGA display to visualize the three 2D projections (XZ in red, YZ in green, XY in blue).
+                        </li>
+                    </ol>
+                    <li>
+                        Thread synchronization is handled using two semaphores: “reset_semaphore”, which starts at 0 and is signaled by the user input thread when "reset" is typed, allowing the reset thread to proceed; and “user_input_semaphore”, which begins at 1 to ensure that only one thread can access user input at a time.
+                    </li>
+                    <figure class="content-figure">
+                        <img src="./images/fig11.png" alt="Pthreads semaphore signals each other">
+                        <figcaption><strong>Figure 11:</strong> Pthreads semaphore signals each other</figcaption>
+                    </figure>
+                    <p>
+                        The command-line interface allows users to interactively adjust all parameters and observe how changes affect the chaotic trajectory in real-time.
+                    </p>
+                    <h3 class="sub-section-title"><u>Qsys/Platform Designer Layout</u></h3>
+                    <p>
+                        Originally, I chose the AXI bus for x_output, y_output, and z_output because the VGA also resides on the AXI bus (through SDRAM). Since I use these output values to write to the VGA display, it felt more logical to keep them on the same bus. I chose the lightweight AXI bus for the reset, clock, initial conditions, and parameters because I remembered Hunter mentioning during lecture that the lightweight bus is faster for human input (or something along those lines). In practice, the lightweight AXI bus and the full AXI bus differ in bandwidth, and the full AXI bus is faster than the lightweight bus for larger data transfers.
+                    </p>
+                    <p>
+                        I also placed x_output, y_output, and z_output on a separate bus from the reset, clock, initial conditions, and parameters to help balance the load. However, because the AXI bus already allocates a large portion of its address space to SDRAM, I had to start the base offset for the XYZ outputs at a relatively large value to avoid conflicts.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig12.png" alt="Original Platform Designer Connections">
+                        <figcaption><strong>Figure 12:</strong> Original Platform Designer Connections</figcaption>
+                    </figure>
+                    <p>
+                        I later moved all my XYZ outputs to the lightweight AXI bus for reasons discussed in the debugging section below. The final configuration has all 11 PIO ports on the lightweight AXI bus at addresses 0x10 through 0x110 (offsets from base 0xFF200000).
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig13.png" alt="Original Platform Designer Connections">
+                        <figcaption><strong>Figure 13:</strong> Final Platform Designer Connections</figcaption>
+                    </figure>
+                </div>
+            </section>
+            <section class="project-section" id="testing">
+                <h2 class="section-title">Design and Testing Methods</h2>
+                <h3 class="sub-section-title"><u>Overflow Error</u></h3>
+                <div class="section-content">
+                    <p>
+                        In Verilog, I initially encountered overflow in the multiplication operations. The issue arose when computing intermediate products such as σ × (y - x) before applying the time-step scaling. If I computed this as a full product first, the result could exceed the range of my 27-bit fixed-point format.
+                    </p>
+                    <p>
+                        The solution was to apply the dt scaling (division by 256, implemented as >>8) before the multiplication, ensuring intermediate values stayed within the ±63 range supported by the 7-bit integer part of the 7.20 fixed-point format.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig14_a.png" alt="Resolve overflow error">
+                        <img src="./images/fig14_b.png" alt="Resolve overflow error">
+                        <figcaption><strong>Figure 14:</strong> Resolve overflow error</figcaption>
+                    </figure>
+                </div>
+                <h3 class="sub-section-title"><u>Segmentation Fault Error</u></h3>
+                <div class="section-content">
+                    <p>
+                        Originally, I thought the issue might be an incorrect base offset because my x_output, y_output, and z_output were on the AXI bus, which already carries SDRAM and other peripherals. With Bruce and the TAs' help, I verified that my AXI bus offsets were correct and didn't conflict with the SDRAM address space, but the segmentation fault persisted.
+                    </p>
+                    <p>
+                        For simplicity, I re-instantiated the PIO ports for x_out, y_out, and z_out on Platform Designer. I moved them to the lightweight AXI bus, assigning them addresses 0x90, 0x100, and 0x110, following the other 8 PIO ports already on the lightweight AXI bus (clock, reset, three initial conditions, and three parameters). I made the corresponding changes in Verilog, updating the signal connections and address mappings, but the segmentation fault persisted.
+                    </p>
+                    <p>
+                        Next, I scattered printf statements throughout the code to identify exactly where the crash occurred (see our chat history for details). During debugging, I discovered the root cause: the horizontal_coord_xz, vertical_coord_xz, and related pointers were NULL when the integrator thread started executing. These pointers were supposed to be initialized by the reset thread after the user triggered a reset. Still, the integrator thread began running immediately after the thread was created, before the user had a chance to type "reset."
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig15.png" alt="Print statement debugging">
+                        <figcaption><strong>Figure 15:</strong> Print statement debugging</figcaption>
+                    </figure>
+                    <p>
+                        The fix was to declare and initialize these coordinate pointers earlier in main(), right after setting up the PIO pointers and before creating the threads. This ensured that even if the integrator thread was in PAUSE mode before the first reset, it wouldn't crash when dereferencing NULL pointers.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>VGA Screen White Lines</u></h3>
+                <div class="section-content">
+                    <p>
+                        The white line issue was particularly puzzling because I had explicitly set all three VGA line-drawing calls to use red, green, and blue. I searched my entire C file for any instance where I might be using white (0xFFFF) or cyan, but found none. These white lines were dynamic. When my integrator ran, they moved and evolved, suggesting they were being actively drawn rather than being static noise. The white lines should have disappeared because I had decreased the scale factor and changed all VGA drawing colors to red, green, and blue.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig16.png" alt="VGA white line">
+                        <figcaption><strong>Figure 16:</strong> VGA white line</figcaption>
+                    </figure>
+                    <p>
+                        Additionally, when I made changes such as moving the VGA text upward and recompiled, I would see both the new VGA text position and the previous text that hadn't been moved vertically. In one instance, two lines were displaying "RHO: 28.0." The lower line's rho value was from a previous iteration of the code that hadn't been cleared.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig17.png" alt="See the lower left-hand corner, 2 instances of “RHO.”">
+                        <figcaption><strong>Figure 17:</strong> See the lower left-hand corner, 2 instances of “RHO.”</figcaption>
+                    </figure>
+                    <p>
+                        I believe this is an issue related to how Linux manages the VGA memory buffer. We were advised to use shutdown -h now to safely close the FPGA and prevent previous processes from affecting the current one. A similar issue occurred when the previous process didn't properly clear the VGA buffer, causing old graphics to persist and affect the current implementation.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="result">
+                <h2 class="section-title">Results</h2>
+                <div class="section-content">
+                    <p>
+                        There are two serial bottlenecks when writing to SDRAM from the ARM for the VGA display. First, the SDRAM writes one pixel at a time to a continuous block of memory, which is inherently slow because DRAM access is sequential. The advantage of using SDRAM is its large capacity, which enables 16-bit color (65,536 colors) for richer visualization. For the Mandelbrot Set project, on-chip memory blocks (M10K) will be used instead to enable parallel writes of pixel data, which will dramatically speed up execution.
+                    </p>
+                    <p>
+                        The second serial bottleneck occurs because the state values must be sent from the FPGA to the ARM, passing through the L2 cache and Avalon bus infrastructure before reaching the C program. This adds latency to each data transfer. Combined with sequential SDRAM pixel writes, these bottlenecks limit the visualization's overall frame rate.
+                    </p>
+                    <p>
+                        This class is called Hardware Acceleration on the FPGA. Still, by switching to PIO-based clock control and having the ARM generate the FPGA clock signal, I've actually built a hardware decelerator. The FPGA integrator runs at 50 MHz, but instead it waits for the ARM to send clock pulses at the much slower rate needed for VGA rendering synchronization. This trade-off was necessary to produce a smooth, continuous trajectory visualization rather than a sparse scatter plot. Still, it highlights the importance of carefully considering hardware-software partitioning in co-design projects.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="reference">
+                <h2 class="section-title">References</h2>
+                <div class="section-content">
+                    <p>
+                        Adams, V. (n.d.). Lab 1: Hardware ODE Solver with HPS control. Cornell ECE 5760. https://vanhunteradams.com/DE1/Lorenz/Lorenz.html 
+                    </p>
+                </div>
+            </section>
+        </article>
+    </main>
+    <footer id="footer">
+        <div class="footer-content">
+            <p class="copyright">Copyright © Michelle Yang 2026</p>
+            <div class="footer-icons">
+                <a href="https://www.linkedin.com/in/michelle-yang-63080225b/" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="LinkedIn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+                    </svg>
+                </a>
+                <a href="mailto:yangmichelle1121@gmail.com" class="icon-link" aria-label="Email">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="4" width="20" height="16" rx="2"/>
+                        <path d="M22 6l-10 7L2 6"/>
+                    </svg>
+                </a>
+                <a href="https://github.com/myang1121" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="GitHub">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+    </footer>
+    <script src="./js/script.js"></script>
+</body>
+</html>

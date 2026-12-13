@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drizzlerator | Michelle Yang</title>
+    <link rel="icon" type="image/png" href="../images/girl_cat_computer.png">
+    <link rel="stylesheet" href="../css/styles.css">
+    <!-- Load MathJax for LaTeX rendering -->
+     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+    <header id="header">
+        <nav class="navigation-bar">
+            <div class="nav-left">
+                <img class="nav-avatar" src="../images/girl_cat_computer.png" alt="girl cat computer" width="173px" height="auto">
+                <h1 class="nav-title">Michelle Yang</h1>
+            </div>
+            <div class="nav-right">
+                <a class="nav-link active" href="../index.html" target="_blank" rel="noopener noreferrer">Projects</a>
+                <a class="nav-link" href="../notes.html" target="_blank" rel="noopener noreferrer">Notes</a>
+                <a class="nav-link" href="../blog.html" target="_blank" rel="noopener noreferrer">Blog</a>
+                <a class="nav-link" href="../about.html" target="_blank" rel="noopener noreferrer">About</a>
+                <a class="nav-link" href="../others.html" target="_blank" rel="noopener noreferrer">Others</a>
+            </div>
+        </nav>
+    </header>
+    <hr>
+    <main id="main-content">
+        <article class="project-article" id="top">
+            <header class="project-header">
+                <h1 class="project-main-title">Astrophotographic Superscaling with Drizzle</h1>
+            </header>
+            <figure class="project-hero">
+                <div class="project-hero-media">
+                    <iframe width="560" height="315" src="https://www.youtube.com/embed/hSM6T8lCAIg?si=DjxugOXt5PRML3OI" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                </div>
+                <figcaption class="project-hero-caption">Astrophotographic Superscaling with Drizzle on Cyclone V DE1-SoC FPGA Demonstration Video</figcaption>
+            </figure>
+            <section class="project-section" id="introduction">
+                <h2 class="section-title">Introduction</h2>
+                <div class="section-content">
+                    <p>
+                        In this project, we implemented the Drizzle astrophotographic superresolution algorithm on the DE1-SoC FPGA to upscale low-resolution planetary source video frames into a single higher-resolution image. A sequence of frames of a few seconds of planetary raw live video is captured through a telescope, converted to 320x240 resolution, passed through the implemented drizzle algorithm system, and output a single 640x480 image that recovers the subpixel details by combing information across all frames.
+                    </p>
+                    <p>
+                        The Drizzle algorithm, originally developed by Fruchter and Hook for the Hubble Space Telescope, exploits the fact that when a planet drifts slightly between frames, each frame samples the scene at a slightly different subpixel offset. By carefully aligning and accumulating these frames with fractional pixel precision, details that no single frame contains on its own can be reconstructed. This algorithm is specifically designed for astronomical object imaging, and it takes advantage of several unique characteristics of astrophotography to create high resolution images out of low-quality input data.
+                    </p>
+                    <p>
+                        On the HPS side, a C program running on the ARM processor handles file input/output, loading raw RGB frames from the SD card into SDRAM, computing the brightness weighted center of mass for frame alignment, and providing an interactive command line interface for the user to select image folders, start drizzling, and toggle between the original and drizzled results on the VGA display.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig2.jpg">
+                    </figure>
+                    <p>
+                        On the FPGA side, a pair of coordinated state machines handles the intensive computations. The main state machine directs the per-frame drizzle computation by reading input pixels from SDRAM. The pixels are then fed through a combinational drizzlerator module that computes nine weighted output pixels per input pixel, and accumulates the results into a 96 bit per pixel accumulator buffer in SDRAM. A second state machine, the SDRAM bus master, handles the low-level Avalon bus transactions required to read and write to the three distinct SDRAM memory regions (the display buffer, accumulator buffer, and input buffer) through the 16-bit SDRAM data bus. After all frames have been drizzled, each accumulated pixel is normalized using the frame count, and this result is written to the VGA display buffer, producing the final upscaled image.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig1.jpg">
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig3.jpg">
+                    </figure>
+                    <p>
+                        PIO ports were instantiated using Altera IP in Platform Designer (formerly Qsys) to enable communication between the ARM processor and the FPGA. The HPS sends per-frame parameters to the FPGA through PIO ports:
+                    </p>
+                    <ul>
+                        <li>
+                            X and y alignment shifts computed from center of mass
+                        </li>
+                        <li>
+                            Normalization factor for the current frame count
+                        </li>
+                        <li>
+                            Control signals for reset, compute, and display update
+                        </li>
+                    </ul>
+                    <p>
+                        The FPGA signals completion of each drizzle or normalization back to the HPS through a done PIO port.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="design">
+                <h2 class="section-title">High Level Design</h2>
+                <h3 class="sub-section-title"><u>The Drizzle Algorithm</u></h3>
+                <div class="section-content">
+                    <p>
+                        The Drizzle algorithm takes as input a sequence of N low-resolution frames of the same scene, each captured at a slightly different position due to atmospheric turbulence or telescope tracking drift, and produces a single high resolution output image. In our implementation, the input frames are 320x240 pixels and the output is 640x480 pixels, representing a 2x upscale factor.
+                    </p>
+                    <p>
+                        The algorithm proceeds in three stages for each frame.
+                    </p>
+                    <ol>
+                        <li>
+                            Center of mass computation for alignment
+                        </li>
+                        <li>
+                            Large-pixel (integer) shift for broad registration
+                        </li>
+                        <li>
+                            Subpixel (fractional) shift for fine registration with weighted accumulation
+                        </li>
+                    </ol>
+                </div>
+                <h3 class="sub-section-title"><u>Center of Mass</u></h3>
+                <div class="section-content">
+                    <p>
+                        The first step in processing each frame is determining where the planet is located within the 320s240 input image. The planet drifts across frames, so we need to compute a reference position and align subsequent frame to it. We accomplish this by computing the brightness-weighted center of mass of each frame.
+                    </p>
+                    <p>
+                        For a frame with pixels at coordinates \((x,y)\) with RGB color values \((r,g,b)\), we define the brightness of each pixel as:
+                    </p>
+                    $$\text{brightness}(x,y) = r(x,y) + g(x,y) + b(x,y)$$
+                    <p>
+                        Only pixels with brightness exceeding a threshold value (we set brightness to be greater than \(10\)) are considered part of the planet. This eliminates the dark sky background from influencing the center of mass calculation and makes computations and rendering faster. The center of mass is then computed as:
+                    </p>
+                    $$\text{COM}_x = \frac{\sum [\text{brightness}(x,y) \cdot x]}{\sum [\text{brightness}(x,y)]}$$
+                    $$\text{COM}_y = \frac{\sum [\text{brightness}(x,y) \cdot y]}{\sum [\text{brightness}(x,y)]}$$
+                    <p>
+                        The denominator \(\sum [\text{brightness}(x,y)]\) is the total brightness (sum of the weights).
+                    </p>
+                    <p>
+                        The numerator \(\sum [\text{brightness}(x,y) \cdot x]\) is the position-weighted brightness. Dividing gives the average position, weighted by how bright each pixel is.
+                    </p>
+                    <p>
+                        Here is an example with are 3 pixels that are part of a planet: Pixel A with x position 10 and brightness of 100, pixel B with x position 20 and brightness 200, and pixel C with x position 30 and brightness 50, the brightness weighted average  would be COM_x = (100 x 10 + 200 x 20 + 50 x 30) / (100 + 200 + 50) = 18.571. This result is pulled toward pixel B at x = 30 because pixel B is the brightest of the 3 pixels. The center of mass is where the planet is brightest and densest, not just the geometric center of all bright pixels.
+                    </p>
+                    <p>
+                        The same logic applies for y.
+                    </p>
+                    <p>
+                        Both sums are taken over all pixels that exceed the brightness threshold. This yields a floating point coordinate representing the brightness-weighted centroid of the planet in the frame.
+                    </p>
+                    <p>
+                        The COM is computed on the HPS in floating-point C because it requires a division of two large accumulated sums (the weighted position sums can exceed 3.8 billion for a 320x240 frame, requiring greater than 42 bit accumulators) and only needs to be performed once per frame. The result of the center of mass calculation is converted to unsigned 11/16 fixed point format by multiplying the floating-point COM by 216 = 65536, yielding a 32-bit integer where the upper 16 bits represent the integer part of the coordinate and the lower 16 bits represent the fractional part.
+                    </p>   
+                </div>
+                <h3 class="sub-section-title"><u>Large-Pixel Shift (Integer Alignment)</u></h3>
+                <div class="section-content">
+                    <p>
+                        The integer component of the center of mass computation is which pixel the planet is centered on, and the fractional component of the center of mass computation is where within that pixel the center lies. The integer component represents the general position of the planet in input-pixel coordinates. We align each frame so that its planet center maps to the center of the output buffer. Specifically, we define the align shift for frame k as:
+                    </p>
+                    <p>
+                    $$ \text{x_shift}(k) == (160 \mathbin{&lt;&lt;} 16) - \text{COM_x}(k) $$
+                    $$ \text{y_shift}(k) = (120 \mathbin{&lt;&lt;} 16) - \text{COM_y}(k) $$
+                    <p>
+                        Where (160, 120) is the center of the 320x240 input image, expressed in 11.16 fixed point as (160 << 16, 120 << 16). This shift vector, sent to the FPGA as a signed 32-bit value via PIO, tells the drizzle state machine how far to translate each input pixel’s output position so that the planet lands at the same location in the output buffer regardless of where it appeared in the original frame.
+                    </p>
+                    <p>
+                        On the FPGA, the in_coord_to_out_index module applies this shift when computing the output buffer address for each input pixel. Because the output buffer is 2x the input resolution, the shift is applied at the doubled output scale. An input pixel at (x,y) maps to output position (2x + x_shift[31:15], 2y + y_shift[31:15]), where the upper bits of the shift represent the integer displacement in output coordinates. Without this integer alignment, the planet would appear at different positions in the output buffer for each frame, and accumulating 90 frames would produce a smeared streak rather than a sharp image.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Subpixel Shift (Drizzle Weighting)</u></h3>
+                <div class="section-content">
+                    <p>
+                        After the integer alignment has been applied, the remaining fractional part of the center of mass (the subpixel shift) represents the fine positional offset that enables image upscaling. The planet’s position varies by fractional pixels between frames, each frame samples the scene at a slightly different subpixel space. By weighting each input pixel’s contribution to the output grid according to its fractional position, we recover details at resolution finder than any single input frame provides.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig4.png">
+                    </figure>
+                    <p>
+                        Consider a single input pixel at position (x, y) in a 320x240 frame. In the 640x4980 output buffer, this pixel maps to position (2x, 2y). It occupies a 2x2 region in the output grid. If the subpixel shift is zero, this input pixel falls exactly on the output grid and contributes its full value to the four output pixels it covers. However, when the subpixel shift is nonzero, the input pixel’s footprint slides partially off the 2x2 grid, overklapping with neighboring output pixels. This creates a 3x3 region in the output buffer where each of the nine output pixels receives a fraction of the input pixel’s color proportional to the area of the overlap. Let (dx, dy) be the fractional subpixel shift, where 0 <= dx < 1 and 0<= dy < 1, expressed in unsigned 11.16 fixed-point format. The weight assigned to each of the nine output pixels in the 3x3 region is defined by the product of the horizontal and vertical overlap fractions:
+                    </p>
+                    $$ \text{pixel}_0 = (1 - dx)(1 - dy)\text{color_in} $$
+                    $$ \text{pixel}_1 = (1)(1 - dy)\text{color_in} $$
+                    $$ \text{pixel}_2 = (dx)(1 - dy)\text{color_in} $$
+                    $$ \text{pixel}_3 = (1 - dx)(1)\text{color_in} $$
+                    $$ \text{pixel}_4 = (1)(1)\text{color_in} $$
+                    $$ \text{pixel}_5 = (dx)(1)\text{color_in} $$
+                    $$ \text{pixel}_6 = (1 - dx)(dy)\text{color_in} $$
+                    $$ \text{pixel}_7 = (1)(dy)\text{color_in} $$
+                    $$ \text{pixel}_8 = (dx)(dy)\text{color_in} $$
+                    <p>
+                        These pixels correspond to the following shape in the output region:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig5.png">
+                    </figure>
+                    <p>
+                        The rgb_drizzlerator module computes all nine weighted outputs combinationally using 8 rgb_mult modules, each containing 3 unsigned_mult instances (one per color channel), for a total of 24 DSP multipliers. The multipliers operate in unsigned 11.16 fixed-point format, with two 27-bit inputs multiplied to produce a 54-bit intermediate result, and bits [42:16] are extracted to yield the final 27-bit 11.16 output.
+                    </p>
+                    <p>
+                        The module exploits intermediate results to minimize the multiplier count, for example, pixel_0 is computed as (1 - dy) * (pixel_3), reusing the already computed value of pixel_3 = (1-dx)*(color_in) rather than performing 3 separate multiplications.
+                    </p>
+                    <p>
+                        Each of the nine drizzle outputs is accumulated into the corresponding position in the SDRAM accumulator buffer by reading the current accumulator value, adding the weighted drizzle output, then writing this sum back to the accumulator buffer. The accumulator stores each pixel as three separate 32-bit channels (R, G, B), for a total of 96 bits per pixel, providing sufficient dynamic range to accumulate up to 90 frames without overflow. After all frames have been processed, we normalize by dividing each accumulated channel by the total frame count, and extract the upper 8 bits to produce the final 24-bit RGB value for the VGA display.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Hardware Considerations</u></h3>
+                <div class="section-content">
+                    <p>
+                        In our FPGA implementation, the total amount of data that we need to store greatly exceeds the available on-chip memory on the FPGA, so we need to make use of the SDRAM for all three buffers used in our calculation. The SDRAM memory is organized into three regions. The VGA display buffer is 640x480x32 bit, and starts from address 0x00000000. The accumulator buffer is 640x480x96 bit, with three 32-bit channels per pixel. The input frame buffer is 320x240x32 bits. The DE1-SoC’s SDRAM has a 16-bit data bus, so each 32-bit pixel requires two bus transactions, and each 96-bit accumulator entry requires 6 transactions. The SDRAM bus master module manages these multi-cycle operations through an internal state machine with four operation modes:
+                    </p>
+                    <ol>
+                        <li>
+                            Read input (2 transactions)
+                        </li>
+                        <li>
+                            Read accumulator (6 transactions)
+                        </li>
+                        <li>
+                            Write accumulator (6 transactions)
+                        </li>
+                        <li>
+                            Write display (2 transactions)
+                        </li>
+                    </ol>
+                    <p>
+                        For each input pixel, the drizzle algorithm performs 19 logical bus operations: 1 input buffer read, 9 accumulator reads, and 9 accumulator writes. However, because the SDRAM data bus is only 16 bits wide, each logical operation requires multiple physical bus transactions, with 2 transactions for a 32-bit input read and 6 transactions for each 96-bit accumulator read or write. This means each input pixel requires 2 + 9 × 6 + 9 × 6 = 110 individual 16-bit bus transactions. Because of the raw amount of transactions necessary to compute each pixel, the SDRAM bandwidth is the primary performance bottleneck for our program.
+                    </p>
+                </div>
+                <h2 class="section-title">Hardware Design</h2>
+                <h3 class="sub-section-title"><u>Qsys Configuration</u></h3>
+                <div class="section-content">
+                    <figure class="content-figure">
+                        <img src="./images/fig6.png">
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig7.png">
+                    </figure>
+                    <p>
+                        To accommodate the memory architecture for this project, several adjustments needed to be made to the Qsys configuration. We initially chose to work off of our Lab 1 project, since it already supported writing VGA display information to the SDRAM from the HPS. In Lab 1, the VGA subsystem was used to display 16-bit RGB values, or RGB565, automatically using the data written into SDRAM to update the VGA display. For this project, it is very important to be able to display the stacked images at a high color depth, so we increased this to match the input image quality of 24-bit RGB values, or RGB888. To increase the color depth, we adjusted the VGA subsystem module directly, setting the color depth to “24-bit RGB” and modifying the submodules, such as the RGB resampler and SDRAM bus path, to use the new color depth.
+                    </p>
+                    <p>
+                        Alongside this, we also needed to configure the hardware to support reading and writing from SDRAM through our Verilog design, so we added an Altera bus master module to our design, with an additional clock divider to enable accurate synchronization between the bus master and the rest of the design. To implement this, we merged our current Qsys configuration with part of the configuration used in the <a href="https://people.ece.cornell.edu/land/courses/ece5760/DE1_SOC/HPS_peripherials/Examples_version_18.html">Quartus 18.1 Video Input with VGA Output example</a>, provided on the website. This bus master exposed a set of channels that we were able to use to read and write directly to the SDRAM from our Verilog. Combined with the previous configuration change, this set up the groundwork for our proposed control flow: We write to the SDRAM from the HPS, read from it in our Verilog, write back to the SDRAM from the Verilog, finally displaying the image in high quality using the VGA subsystem changes.
+                    </p>
+                    <p>
+                        Finally, we also implemented a range of PIO ports, which are used by the HPS to interact with the system. Initially, after an image is directly written into SDRAM by the program, pio_reset is used to indicate that an image has been loaded, and the FPGA begins blotting the image into the accumulator buffer as soon as pio_reset is released. Alongside this, the HPS uses pio_x_shift and pio_y_shift to communicate the precomputed shift values to the FPGA, along with the pio_image_norm port to provide it with the inverse shift value for display normalization. The HPS also decides whether or not to update the display after accumulating the current image using pio_update_display. After an image has been fully computed, pio_done is asserted by the FPGA to indicate that processing has finished, and the HPS is then free to load another image into the input buffer.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Data Types</u></h3>
+                <div class="section-content">
+                    <p>
+                        For this project, many distinct data types were appropriately used in many different places within our code. Since the input and output both use 24-bit RGB, it is easy to think of this as the “default” data type for our design. However, due to the nature of image stacking, it is very important to be able to increase the color depth when performing intermediary calculations, or the image stacking effects will be worsened through precision losses when computing opacity values or stacking relatively dark pixels. To prevent this effect, after loading a 24-bit RGB value from the input SDRAM region, we split it into three color channels, each expanding an 8-bit color channel value into a 11.16 fixed-point value. This conversion happens in the following way:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig8.png">
+                    </figure>
+                    <p>
+                        We selected this channel format for the following reasons:
+                    </p>
+                    <ul>
+                        <li>
+                            With 27 bits, it only takes 1 DSP unit to perform a multiplication between the color channel value and another value. This is suitable for efficiently multiplying a pixel by an opacity value, as well as efficiently multiplying the accumulated pixel value by the inverse of the frame count for display purposes.
+                        </li>
+                        <li>
+                            With 8 additional bits following the lowest fractional bit for a raw channel value, we have an extremely high precision for the resulting values created through multiplications of the input channels, and we are able to save fractional color channels at the same precision as we are able to save actual color channel values, greatly improving the depth of color that we are able to accumulate.
+                        </li>
+                        <li>
+                            With 11 non-fractional bits, we are capable of stacking pixels in the accumulator region by simply adding them together, allowing the result of the addition to overflow the fractional bits. In the absolute worst case of stacking pure white images, this allows us to stack well over 2,000 images before overflowing a buffer becomes a concern, and with realistic color values, we can stack thousands more than that.
+                        </li>
+                        <li>
+                            After performing any computations using this value, we can convert it back into a display color channel by performing the inverse of the operation given above, only losing the color precision that we must lose to display the values we compute.
+                        </li>
+                    </ul>
+                    <p>
+                        All calculations in the Verilog are performed using the fixed-point values, and the 24-bit RGB data type is only used for the input and display values. Two modules, the rgb_split and rgb_combine modules, are implemented to handle conversion between the two datatypes. For this project, only addition, subtraction, and multiplication operations are necessary. Addition and subtraction are logically equivalent for fixed-point values as for integer values, so we only needed to implement an 11.16 fixed-point multiplication module. This multiplier multiplies two 11.16 fixed-point values to produce an intermediate 22.32 fixed-point result. The result is then truncated back to 11.16 format by removing the 16 least significant fractional bits and the upper integer bits beyond the target range, preserving the sign bit and the 16 appropriate fractional bits. It is important to note that this multiplier differs slightly from the multiplier introduced in Lab 1, since it does not need to handle negative values. Additionally, because every multiplication in this project involves a number less than or equal to one, it is useful to note that overflowing the multiplication output buffer is never a risk, and since the lowest 8 bits of the output are already truncated when converting from an 11.16 fixed point to a 24-bit RGB value, we also don’t need to worry about the effects of precision loss due to truncating the raw multiplication output.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Drizzlerator</u></h3>
+                <div class="section-content">
+                    <p>
+                        The core computational component of our Verilog design is the rgb_drizzlerator module, which performs the shift calculation for an input pixel based on the x_shift, y_shift, and input pixel color values. Given an input red, green, and blue value, it outputs 9 11.17 red, green, and blue values corresponding to the pixel shape detailed above. In our Verilog design, it is important to note that this module is unclocked. If the inputs are given at the rising edge of a clock cycle, the module completes all internal multiplications before the next clock cycle begins, which enables single-cycle computation of the full Drizzle’d pixel opacity regions.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>SDRAM Memory Organization</u></h3>
+                <div class="section-content">
+                    <figure class="content-figure">
+                        <img src="./images/fig9.png">
+                    </figure>
+                    <p>
+                        In order to efficiently compute stacked images, we use three main SDRAM memory buffers, each of which is different from the others in a few key ways. The first memory buffer is the input buffer, in which the HPS writes images before signaling the FPGA to process them. The size of an input image is 320 pixels by 240 pixels, and each RGB value is stored as a 32-bit integer with the 8 most significant bits ignored, so the total size of this memory region is 76,800 32-bit words, each representing a 24-bit RGB value from the input image.
+                    </p>
+                    <p>
+                        Next, the accumulator buffer is made up of a massive region of 11.17 fixed-point values, each occupying a full word of space in SDRAM. Because we are upscaling the images to double their original width and height, the total memory space in this region is made up of 640 pixels by 480 pixels, with each pixel occupying one word of space for each color channel, totaling 96 bits per pixel. The total size of this region is 921,600 words, which is twelve times larger than the input region.
+                    </p>
+                    <p>
+                        Finally, the display region matches that of Lab 1, with the configured space mapping a 640x480 region of 24-bit RGB values to the VGA subsystem display. As mentioned previously, this region uses the same data type as the input buffer, but it differs because it is twice as wide and tall as the input region, making it four times larger in total.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>The SDRAM Bus Master</u></h3>
+                <div class="section-content">
+                    <p>
+                        Consider how performing a read from any of these regions would look when using the bus master design given in the <a href="https://people.ece.cornell.edu/land/courses/ece5760/DE1_SOC/HPS_peripherials/Examples_version_18.html">Quartus 18.1 Video Input with VGA Output example</a>, or following the provided audio bus master design in lab 3. As an example, if we read from index 1000 of any of these memory regions, the data type and location of the pixel would change considerably. We would get the full pixel at (40, 2) from the input buffer, the full pixel at (360, 1) from the display buffer, and only the green channel of the pixel at (333, 0) from the accumulator buffer. Additionally, the altera bus master only reads or writes 16 bits to SDRAM at a time, so in order to use the bus master effectively, we would need to perform two operations sequentially to read a full word from the SDRAM, and in the case of the accumulator buffer, any reads or writes would take six total operations to manipulate a full pixel. Depending on which region we read or write to, we need to compute a different index value, use a different data type, and perform a different set of operations, which makes using the default bus master design a nightmare!
+                    </p>
+                    <p>
+                        Since there is no simple way to cleanly manage all these different operations at the global level, we decided to introduce an abstraction layer between the bus master and the Drizzle operations, with the top level sending memory read and write requests instead of operating the bus master directly, and a module managing the messy details of moving data in and out of the SDRAM. We implemented this in the form of the SDRAM bus master module, supporting the following operations:
+                    </p>
+                    <ol>
+                        <li>
+                            Read a 24-bit RGB value from the input buffer, word-indexed from left to right, top to bottom from the 320x240 region. This value is returned from the rgb_out output when “done” is asserted, and it is read in 2 bus master read operations.
+                        </li>
+                        <li>
+                            Read an RGB value consisting of three 11.17 fixed-point color channels from the accumulator buffer, pixel-indexed from left to right, top to bottom, from the 640x480 region, with each pixel consisting of 12 bytes. This value is returned through the r_out, g_out, and b_out channels when “done” is asserted, and it is read through 6 bus master read operations.
+                        </li>
+                        <li>
+                            Write an RGB value consisting of three 11.17 fixed-point color channels to the accumulator buffer, pixel-indexed from left to right, top to bottom, to the 640x480 region, with each pixel consisting of 12 bytes. This value is input through the r_in, g_in, and b_in channels, and it is written through 6 bus master write operations.
+                        </li>
+                        <li>
+                            Write a 24-bit RGB value to the display buffer, word-indexed from left to right, top to bottom to the 320x240 region. This value is input through the rgb_in input channel, and it is written in 2 bus master write operations.
+                        </li>
+                    </ol>
+                    <figure class="content-figure">
+                        <img src="./images/fig10.png">
+                    </figure>
+                    <p>
+                        To use this module, we can simply prepare the correct input channels with their corresponding values, indicate which operation we would like to perform, and wait for “done” to be asserted. Once finished, the internal state machine resets and is immediately ready to perform the next operation as soon as it is requested. Depending on the operation and values used, the state machine will automatically perform all necessary operations required, and we don’t need to worry about anything happening within it from the top level. This greatly simplifies the process of accessing the SDRAM because we don’t need to perform any state tracking or synchronization, other than what is already necessary for the Drizzle calculation.
+                    </p>
+                    <p>
+                        One important choice made in designing this module is that, out of the four operations, none of them use the same channels for input or output data. This choice was made deliberately, since each channel has a unique data type, so we didn’t want to leave ourselves the opportunity to make mistakes like writing a fixed-point value to an RGB memory region, or vice versa. This also allowed us to directly connect the Drizzle computation channels to the input and output channels for this module in many cases, which made it convenient to move data from one place to another when performing calculations.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>The Drizzle State Machine</u></h3>
+                <div class="section-content">
+                    <p>
+                        Now that the memory can be accessed in a simple way, the process of performing the Drizzle operation for a single pixel is relatively straightforward. Rather than implementing wait-states for each SDRAM operation, we chose to use the “done” output from the SDRAM bus master module to drive the state machine, stepping once on each clock cycle that the bus master completed a bus transaction. In the Verilog, this allows us to treat the whole state machine implementation as if the bus master completed operations in a single cycle, greatly improving the readability of the full Verilog implementation. After initializing all values, the basic state machine operates as follows:
+                    </p>
+                    <ul>
+                        <li>
+                            0 - Read the next pixel from the input buffer. Go to state 1.
+                        </li>
+                        <li>
+                            1 - Read the 9 corresponding pixels from the accumulator buffer. This state loops back to itself 8 times, then progresses to state 2.
+                        </li>
+                        <li>
+                            2 - Write the 9 corresponding pixels back to the accumulator buffer, plus the Drizzle values computed from the input pixel and shift values. This state also loops back to itself 8 times. On the ninth iteration, if there are still pixels left in the input buffer, go to state 0. Otherwise, go to state 3.
+                        </li>
+                        <li>
+                            3 - Read the next pixel from the accumulator buffer. Go to state 4.
+                        </li>
+                        <li>
+                            4 - Multiply the read pixel by the inverse image count value, and write it to the display buffer. If there are pixels left, go to state 3, and if there aren’t, go to state 5.
+                        </li>
+                        <li>
+                            5 - Signal done and wait here until a new image is loaded.
+                        </li>
+                    </ul>
+                    <figure class="content-figure">
+                        <img src="./images/fig11.png">
+                    </figure>
+                    <p>
+                        This state machine reads every pixel in the input image, Drizzles it into the accumulator buffer, and then copies the accumulator buffer contents into the display buffer. Performing this operation repeatedly computes a fully stacked image. Alongside this state machine, the output value from state 0 is fed into an rgb_split module which splits it into its three 11.16 fixed-point channels, and the values read in state 3 are converted back into a single 24-bit RGB value suitable for display through the use of an rgb-combine module. Since the SDRAM reads and writes are so much slower than the Drizzle calculations, these processes occur almost implicitly by directly connecting the read outputs with their corresponding modules.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig12.png">
+                    </figure>
+                    <p>
+                        While this outline matches our original design, we also made two optimizations to greatly increase the speed of computing the shift for a full image. Consider what happens when blotting a pure black pixel onto the accumulator region; Each color channel has a value of 0, so multiplying this by any opacity also results in an output value of 0, and any resulting accumulator values read and then written back to the buffer are going to be equivalent to their original values. Because of this, any black pixels in the input image can be safely ignored when blotting pixels into the accumulator buffer. Since we are processing astrophotographic images, our images are naturally surrounded by the darkness of space, so we experienced a huge speedup by adding a condition in state 1 to check the color of the pixel read by the read operation in state 0, and to transition back to state 0 if the pixel is black. This speedup is immense because each Drizzle operation requires reading and writing to 9 accumulator buffer pixels, which each cost 6 bus transactions to access, meaning that we save 54 unnecessary bus transactions in total every time we identify a black pixel in the input image.
+                    </p>
+                    <p>
+                        Unfortunately, this same optimization can’t be made when converting the accumulator region contents to the display region contents, implemented as states 3 and 4, since checking the contents of the accumulator and display regions is as expensive as performing the conversion. For a typically sized planetary image, this means that the majority of the computation time is spent simply updating the VGA display based on the current accumulator values. The second main optimization that we implemented is to make use of a PIO port when computing an image, allowing the HPS to indicate whether to update the display buffer after performing the Drizzle operation. If the display update is to be ignored, when transitioning from state 2 to state 3, the state machine instead moves directly to state 5, halting execution and skipping the display update completely.
+                    </p>
+                    <p>
+                        Indexing into the larger accumulator or display SDRAM memory regions is simplified by the in_coord_to_out_index module, which takes an input x and y coordinate and outputs an index which can be used to access the corresponding coordinate in either of the accumulator or display output regions. This module maps the coordinates through use of the x_shift and y_shift values, performing the large-pixel shift calculation based on the most significant fractional bit of the shift values. This breaks the direct mapping between pixels in the input buffer and 2x2 pixel regions of the accumulator buffer, allowing the base coordinate of the computed image to fall on any pixel in the accumulator buffer instead of just even pixels. Because this mapping can place pixels outside of the accumulator bounds, the minimum and maximum usable x and y coordinates are computed at the top level based on the shift values, and they are used in the state machine to prevent the computation of pixels that fall outside of the displayable area. With these systems in place, the state machine can simply iterate through the input image from (x_min, y_min) to (x_max, y_max), writing values to the output indexes computed from the current x and y input coordinates.
+                    </p>
+                    <p>
+                        Finally, when transitioning pixels between the accumulator buffer and the display buffer, we perform normalization based on the total number of images stacked to compute an average pixel for that position. This calculation is performed by an rgb_mult module, which makes use of the image_norm PIO port to multiply the raw RGB value in the accumulator value by (1 / image_count), computed in advance on the HPS. Since the accumulator buffer stores a sum of all color channels for all pixels blotted to a location, this is equivalent to adding all pixels together and dividing by the total number of pixels, efficiently averaging the stacked pixels for a specific location.
+                    </p>
+                </div>
+                <h2 class="section-title">Software Design</h2>
+                <div class="section-content">
+                    <p>
+                        Compared to the Verilog, the software for this project is relatively simple, with three main jobs. The first important role that the software plays is in providing a basic user interface for the project, allowing the user to select collections of files to perform the Drizzle operation on. When the program is executed, it prompts the user to select a folder, and it loads all source files from the folder one at a time to prepare each for processing. Through this interface, the user has control over how often to update the screen while processing, along with the ability to clear the screen and reset to stack a different set of images.
+                    </p>
+                    <p>
+                        Next, the software performs the task of loading images into the SDRAM, and synchronizing the processing of those images on the FPGA through the PIO ports. To do this, the program first memory maps the SDRAM into an accessible region through software, and then it loads images one at a time from the filesystem based on the provided user input. After loading an image and all related PIO values, the program asserts pio_reset, and then waits for pio_done to release, indicating that the FPGA has fully reset. After this occurs, the program releases pio_reset, allowing the FPGA to begin processing the image. The program then waits for pio_done to assert, and then prepares the next image for processing.
+                    </p>
+                    <p>
+                        Finally, before triggering the processing of an image, the software performs its most important task of computing the center of mass for the image, performing the calculations outlined in the mathematical background section of this report to prepare the x_shift and y_shift values. These values are then provided to the FPGA along with the preloaded image, and then the FPGA uses them to stack the image in the correct location. Each value sent to the FPGA can be split into its large-pixel and sub-pixel components, making these values a useful combination of the two.
+                    </p>
+                </div>
+                <h2 class="section-title">Testing</h2>
+                <div class="section-content">
+                    <p>
+                        Before loading the program to the FPGA and integrating the drizzle algorithm and center of mass calculation with the Avalon bus master Quartus Verilog file, we verified each module independently in ModelSim using a set of targeted testbenches with hand-chosen values to test at a smaller scale with fewer pixels. Our design uses SystemVerilog unpacked arrays for the drizzlerator's 9-element output bus, for example wire [80:0] pixels_out [8:0]. We compiled all testbenches with the -sv flag (in the terminal, we ran vlog -sv drizzlerator.v) to avoid "illegal reference to net array" errors that occur under standard Verilog mode. Later, when we added the drizzle algorithm module to Quartus, we also made sure to either change the file extension from .v to .sv, or change the setting in Quartus to enable SystemVerilog compatibility.
+                    </p>
+                    <p>
+                        Sometimes we had to go back and forth between ModelSim. Below are some of the testbenches we wrote and ran in ModelSim to verify that the drizzle algorithm and center of mass math work correctly in isolation.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Greyscal Drizzlerator Testbench (ModelSim)</u></h3>
+                <div class="section-content">
+                    <p>
+                        The testbench_greyscale_drizzlerator module verifies the weighting math of a single-channel drizzle. We set the input pixel to 1.0 in 11.16 fixed point (27'd1 << 16 = 65536), representing full brightness. By using 1.0 as the input, the nine output values directly equal the overlap weights themselves, making hand-verification straightforward. On each rising clock edge, both x_shift and y_shift increment by 1/256 (1 << 8 in 11.16 fixed point), sweeping from 0.0 to just under 1.0 (255/256). When either shift reaches the maximum value of (1 << 16) - (1 << 8) = 255/256, it wraps back to zero. This prevents the shift from ever reaching 1.0, which would represent a full pixel displacement rather than a subpixel offset. The sweep lets us observe how all nine output weights change continuously across the full range of possible subpixel positions in the ModelSim waveform. Since both x and y increment together, they sweep along the diagonal of the shift space. In a more thorough test we would sweep them independently, but the diagonal sweep is sufficient to verify that the multiply-and-reuse logic works correctly.
+                    </p>
+                    <p>
+                        We verified several key properties from the waveform. At (x_shift, y_shift) = (0, 0), all nine output pixels hold the full input value, since the 2×2 footprint sits perfectly on the output grid with no fractional overlap. As the shifts increase, the weights redistribute: pixel 0 (top-left, weight = (1 − dx)(1 − dy)) decreases while pixel 8 (bottom-right, weight = dx · dy) increases, confirming that the area-overlap model is correct.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>RGB Drizzlerator Testbench (ModelSim)</u></h3>
+                <div class="section-content">
+                    <p>
+                        The testbench_rgb_drizzlerator module is an extension of the greyscale testbench to three channels. We set the input pixel to a light blue color (R = 100, G = 200, and B = 255), and packed it into 81-bit bus as three 27-bit values, with each channel shifted left by 8 bits. The shift by 8 encoding rather than the standard shift by 16 for 11.16 format was chosen for convenience, to simplify extraction in the waveform viewing. Shifting the output right by 9 recovers the easily recognizable 0-255 integer value directly. Nine sets of convenience wires (px_0 through px_9, each with three elements for R, G, B) extracts the 8-bit integer portion of each channel from the 81-bit packed outputs, allowing us to read standard RGB values in ModelSim without having to mentally parse 81-bit hex string.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig13.png">
+                    </figure>
+                    <p>
+                        The same diagonal sweep of x_shift and y_shift confirms that all three channels scale proportionally under the same opacity multiplication, and that the rgb_mult module correctly spits, multiplies, and repacks the 81-bit bus.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Center of Mass Testbench (ModelSim)</u></h3>
+                <div class="section-content">
+                    <p>
+                        For a simple initial test, we feed the testbench_center_of_mass module four bright white pixels (R = G = B = 255) at positions (49, 59), (50, 59), (49, 60), and (50, 60), forming a 2x2 square. Since all four pixels have identical brightness, the expected center of mass is the geometric center. COM_x = (49 + 50 + 49 + 50) / 4 = 49.5 and COM_y = (59 + 59 + 60 + 60) / 4 = 59.5.
+                    </p>
+                    <p>
+                        The testbench pulses start for one clock cycle, feeds the four pixels with pixel_valid pulse high (one pixel per clock cycle), then deasserts pixel_value and pulses frame_done. After a few clock cycles for the combinational divider to settle, the outputs COM_x and COM_y appear in 11.16 fixed-point.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig14.png">
+                    </figure>
+                    <p>
+                        We confirmed in the waveform that the state machine transitions correctly through idle (state 0), accumulate (state 1), divide (state 2), and done (state 3), and that the done signal pulses high after the COM values are latched.
+                    </p>
+                    <p>
+                        For final implementation, we placed this center of mass calculation module in HPS, rewritten in C. We confirmed the accuracy of the center of mass function by printing the shift offsets to the serial terminal, and looking at the position and dimension of the upscaled planet to ensure correctness.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Full Single Frame Testbench (ModelSim)</u></h3>
+                <div class="section-content">
+                    <p>
+                        The testbench_one_frame module exercises a full single-frame pipeline. This module performs the center of mass followed by drizzle. We created a 10x10 test image, parametrized with WIDTH = 10, HEIGHT = 10, and NUM_PIXELS = 100, initialized to black, with four bright grey pixels of varying intensity placed at known positions.
+                    </p>
+                    <ul>
+                        <li>Pixel \((2,2)\) with brightness \(150\) (\(\text{RGB} = 50, 50, 50\))</li>
+                        <li>Pixel \((3, 5)\) with brightness \(54\) (\(\text{RGB} = 18, 18, 18\))</li>
+                        <li>Pixel \((5, 3)\) with brightness \(15\) (\(\text{RGB} = 5, 5, 5\))</li>
+                        <li>Pixel \((6, 1)\) with brightness \(75\) (\(\text{RGB} = 25, 25, 25\))</li>
+                    </ul>
+                    <p>
+                        Unlike the center of mass testbench where all pixels had identical brightness, this test uses different intensities to verify that brightness weighting pulls the center of mass toward the brighter pixels. The expected center of mass is computed by hand, as COM_x = (150 x 2 + 54 x 3 + 15 x 5 + 75 x 6) / (150 + 54 + 15 + 75) = 987 / 294 = 3.357 and COM_y - (150 x 2 + 54 x 5 + 15 x 3 _ 75 x 1) / 294 = 690 /294 = 2.347. The center of mass is pulled toward the brightness pixel a (2, 2) with brightness 150, rather than the geometric center of the four pixel positions. In 11.16 fixed point format, these center of mass outputs correspond to raw decimal values of approximately 220,013 for com_x and 153,877 for com_y. The testbench feeds all 100 pixels sequentially at one pixel per clock cycle with pixel_value high, computing pixel_x = i % WIDTH and pixel_y = i / WIDTH from linear index. After the last pixel, it pulses frame_done and waits for the center of mass module to complete its division. The subpixel shifts are then extracted as x_shift = com_x[15:0] and y_shift = com_y[15:0] and wired directly to the rgb_drizzlerator.
+                    </p>
+                    <p>
+                        The testbench loops through all 100 pixels a second time, packing each pixel’s RGB values into the 81-bit drizzle output format dirzz_color_in[26:0] = {3’d0, frame_r[i], 16’d0} for each channel), and the nine weighted outputs appears combinationally on each cycle.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig15.png">
+                    </figure>
+                    <p>
+                        The end to end test verified that COM correctly computes a nonsymmetric weighted average and that the resulting fractional shift (0.357 in x and 0.347 in y) produces the expected asymmetric weight distribution across the 3x3 output grid.
+                    </p>
+                </div>
+                <h2 class="section-title">Sample Data / Demo Preparation</h2>
+                <div class="section-content">
+                    <p>
+                        Our test data was sourced from publicly available YouTube videos of live planets captured through amateur telescopes. We selected 3 seconds of the video and extracted 90 frames at 30 fps using ffmpeg. Before the extraction, we cropped the video;s aspect ratio from 16:9 (YouTube standard) to 4:0 using a random online video cropper, so scaling down to 320x240 wouldn’t destroy the planet’s circular shape.
+                    </p>
+                    <p>
+                        For Jupiter where we want the 3 second segment from 1:10 to 1:13, the ffmpeg extraction command was:
+                    </p>
+                    <pre><code>
+ffmpeg -ss 00:01:10 -t 3 -i input.mp4 -vf "fps=30,scale=320:240" -compression_level 0 image_%03d.png
+                    </code></pre>
+                    <p>
+                        This produces 90 lossless PNG files (naming convention image_001.png through 9mage_090.png) at 320x240 resolution. We then converted each PNG to raw 24-bit RGB binary file for direct loading into SDRAM. The looped 90 times ffmpeg command was:
+                    </p>
+                    <pre><code>
+for %i in (*.png) do ffmpeg -i "%i" -f rawvideo -pix_fmt rgb24 "%~ni.bin."
+                    </code></pre>
+                    <p>
+                        Raw binary files do not store image dimensions, so we will need to remember the original width and height to correctly interpret or re-read the binary data.
+                    </p>
+                    <p>
+                        Each resulting .bin file is exactly 230,400 bytes (320 x 240 x 3 bytes per pixel), stored in row-major order, with R, G, B byte sequence per pixel. The files were transferred to the DE1-SoC’s SD card filesystem via SCP (scp image_*.bin root@10.253.17.38:/home/root/). On the HPS side, the C program loads each frame using fopen/fread, reading 3 bytes per pixel into a uint32_t, with the top byte zeroed by initializing color  = 0 (black) before each fread, then applies the FILE_TO_DISPLAY_COLOR macro to swap R and B channels to match the VGA controller’s expected byte order (BGR).
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Demo Day Dataset</u></h3>
+                <div class="section-content">
+                    <p>
+                        During the day of the demo, we tested the system with three different planetary image sets: Jupiter, Venus, and the Moon.
+                    </p>
+                    <p>
+                        Jupiter’s image sets were constantly used for testing when developing our system. The resolution improvement on Jupiter was a bit more subtle due to the original YouTube video being of higher quality. The drizzled result showed smoother edges and finer details when toggling between the original and upscaled views, especially at the bottom left side of the planet, where the moon is now very visible when looking closely.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig16.jpg">
+                    </figure>
+                    <p>
+                        Venus produced the most visually striking result, with the original frames being noticeably blurry and low-detailed. The original video (moving Venus) looks more like a jellyfish compared to the original Jupiter video that moves much more slowly and can clearly tell that it is Jupiter. The improvement from drizzle stacking for Venus was immediately obvious to observers.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig17.jpg">
+                    </figure>
+                    <p>
+                        The source video of the moon was a close-up shot with the lunar surface filling most frames rather than being centered as a small disc like Jupiter or Venus, so the center of mass calculation did not produce a reliable centroid for alignment. The brightness weighted center of mass assumes a compact, roughly circular object surrounded by dark sky, but with the Moon’s surface extending to the edges of the frame, the center of mass offsets might push the image to more unpredictable parts of the screen. The Moon upscaled image looks a bit distorted, with certain areas upscaled, as shown in the below comparison images.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig18.jpg">
+                    </figure>
+                </div>
+                <h2 class="section-title">Hardware Testing</h2>
+                <div class="section-content">
+                    <p>
+                        After verifying the individual modules in ModelSim, we compiled the full design in Quartus Prime and loaded it onto the DE1-SoC. Initial testing used the command line interface to select the default Jupiter dataset and process all 90 frames. We monitored the serial terminal output during the process, verifying that each frame’s center of mass values were readable, consistently near x = 156-160 and y = 78 to 139, tracking Jupiter’s drift across the field of view.
+                    </p>
+                    <p>
+                        In the command line interface, we programmed a toggle image comparison feature. After all 90 frames were drizzled, we used the view menu to switch between the original frame 1 (displayed as a 2x upscale at 640 x 480) and the drizzle upscaled output at the same resolution. The original shows visible blockiness at pixel boundaries, while the drizzle output shows noticeable smoother edges and recovered details.
+                    </p>
+                    <p>
+                        Throughout hardware and software testing, we encouraged and resolved numerous bugs spanning both the Verikog and C codebases, Many of these bugs were invisible in ModelSim simulation and only appeared during nonhardware integration, particularly those related to SDRAM bus timing.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Screen Wiggle Effect</u></h3>
+                <div class="section-content">
+                    <p>
+                        The example Atera bus master design includes a short waiting period between bus accesses, in order to prevent bus hogging when multiple sources are reading and writing through the same bus interface. One frustrating effect that we noticed in our design was that, no matter how much of a waiting period we included, the bus read operations appeared to interfere with the read operations happening by the VGA subsystem, corrupting the active display while processing frames. We think that this issue existed in our project, and not in the example, because the example was reading from SRAM instead of SDRAM, meaning that all SDRAM accesses were writes, which could execute successfully in parallel with the VGA subsystem’s SDRAM reads. For our project, we were both reading and writing to SDRAM, so even adding wait-states wasn’t enough to ensure that the VGA subsystem’s low-latency reads weren’t being blocked by our own. Fixing this completely proved to be more difficult than it was worth, since it would require synchronization between the VGA subsystem and our own state machine, and it would greatly slow down the pace of our implementation, so we eventually decided to ignore this bug, removing the waiting period altogether to accelerate our program. While this effect is annoying, it is invisible until you load the finished stacked image if you never update the screen, and it doesn’t interfere with the actual process of stacking the images, so it is a purely cosmetic effect of using the full available memory bandwidth.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Done Signal Synchronization</u></h3>
+                <div class="section-content">
+                    <p>
+                        When designing the top level state machine, one bug that we encountered involved improperly synchronizing the top-level state machine with the “done” signal given by the SDRAM bus master module. Originally, we did not plan on automatically resetting the SDRAM bus master, and we wanted to include a “start” line that would indicate that it was time to begin the next operation. With this design, the “done” signal was left high until the module had fully reset, meaning that it was only lowered on the cycle after the top-level had prepared the next operation. Inadvertently, this meant that the “done” signal was left high for a minimum of two clock cycles, so the state machine would step twice instead of once each time an operation was completed. This caused some very unusual behavior, and due to the reliance on the Altera bus master IP in the Qsys design, it wasn’t something that we could test with a ModelSim testbench, so it was very difficult to catch. Eventually, we were able to debug this behavior through watching the operation and coordinate lines in SignalTap, and we fixed it by adjusting the SDRAM bus master module to only assert “done” for a single clock cycle, regardless of the operation state. This increased the coupling between the module and the top level, since now there is no way to tell whether there is an active operation at a glance, but since the bus master design is already so specifically designed for this project, we didn’t see this as a problem, and we designed our top-level state machine to work around this.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Color Channel Shuffling</u></h3>
+                <div class="section-content">
+                    <p>
+                        Byte order proved to be a frequent issue in the design of this project, especially when handling 24-bit RGB values. Intuitively, it is easy to assume that an RGB value of this format will always be expressed in the form . However, when we initially attempted to load test images to the screen, we were surprised to see that Jupiter was green! It turns out that the program we used to convert our source images to 24-bit RGB binary format expressed them in the form , so all of the red and blue color channels were swapped, resulting in Jupiter appearing a blue-green color instead of orange as expected. This type of inconsistency in byte order proved to be a frequent issue in this project, since there was a lot of disagreement between how the VGA subsystem, the raw binary file, and our buffers expected RGB888 to be formatted. None of the related errors that we encountered took very long to fix, but it was always entertaining to encounter them, and it was especially interesting to use incorrect color display as a tool to discern where bugs were coming from in our program. Some other examples of this include us figuring out that the Altera bus was halfword-addressed by seeing a plain white region of memory displayed as green on the screen, or finding that one of the accumulator fixed point color channels was overflowing when Jupiter’s center became pink. Having direct visual feedback became unexpectedly useful when debugging many facets of this project, and we were able to form a very deep understanding of how the underlying memory structure and datatypes interacted with each other in our system through the behavior of colors on the VGA display.
+                    </p>
+                </div>
+                <h2 class="section-title">Results</h2>
+                <div class="section-content">
+                    <p>
+                        The final design for this project works extremely well, producing a very accurate final image exactly how we expected it to. In terms of quality, the final image is double the resolution of the original, with both width and height increased by a factor of 2. After stacking a sufficiently large quantity of images, it becomes hard to see an increase in the overall quality of the stacked image, since features are repeatedly stacked on top of each other. This matches our expected behavior of each image only contributing a proportional amount to the final output, but it makes it difficult to judge the effect of each image on the final product after a while.
+                    </p>
+                    <p>
+                        The speed of the final design is dependent on the size of the planets in the image, and accurately assessing the stacking rate is almost more of a qualitative judgement of the program than a quantitative judgement, since this differs greatly per image, and it varies per execution instance due to the large amount of variance in the latency of SDRAM memory accesses. Generally, we experienced processing times around 250ms without updating the display buffer, and around 1,000ms when updating the display. It is difficult to identify what a “worst case” performance would be, since an algorithmic worst case would not include the hidden features that we are attempting to enhance. Additionally, any image that stretches to the borders of the input region is not suitable for the algorithm, and any image that comes close is questionable due to the limited opportunities for subpixel movement.
+                    </p>
+                    <p>
+                        In both measures of speed and quality, it is extremely important to note that the performance of the algorithm is solely dependent on the quality of data available. We knew this would be a constraint before implementing the design, and we have observed this to be the case throughout our testing, so we are very accepting of this limitation. However, this is yet another reason that it is difficult to say with complete certainty that our implementation works 100% accurately. Qualitatively, it looks great and it matches the high-quality online images that we were able to find online of the planets we were upscaling. We were able to validate the behavior by upscaling the downsampled data back into its original form, seeing small features disappear and reappear, and there are no unusual artifacts or discontinuities between the original images and the upscaled image.
+                    </p>
+                </div>
+                <h2 class="section-title">Analysis</h2>
+                <h3 class="sub-section-title"><u>Data Suitability</u></h3>
+                <div class="section-content">
+                    <p>
+                        One notably convenient characteristic of astrophotographic images is that the background of astronomical objects is completely empty space. For upscaling, this is literally the best possible situation, since it makes it trivially easy to identify the location of the planet in any of the images during processing. If this algorithm were to be translated into a terrestrial upscaling algorithm, more advanced methods of identifying the intended object and estimating the subpixel shift would be necessary. This would likely include computer vision based methods such as edge detection and background subtraction, or it would require accurate translation data captured in parallel with the video. However, for our implementation, the fact that the background is always a void makes it practical to use a center of mass calculation to actively find the subpixel shifts, and it also allows us to perform translations of the source images without worrying about important background features leaving the scope of the display buffer.
+                    </p>
+                    <p>
+                        For the Drizzle algorithm to work most effectively, it is very important to stack images with varying subpixel shifts relative to one another. The best possible case is to use a selection of images that all have slightly different shifts, since source features slowly move across pixel boundaries, and can be more accurately represented in the final output display as their influence on each image is distributed across the upscaled region. Since Earth rotates at a constant speed, any recording of an astronomical object will naturally have a slight subpixel shift between frames. In this sense, the best data available for this algorithm can simply be captured though a still telescope, and the Earth’s rotation provides an extremely convenient method of capturing incredibly suitable images for this algorithm.
+                    </p>
+                    <p>
+                        Unfortunately, while planetary rotation helps us capture high-quality data from Earth, it is not unique to our planet, and this adds an additional concern when recording other planets. Depending on which planet is being recorded, a significant change in the rotation of that planet may cause issues when stacking images. For example, days on Jupiter last only 9 hours and 55 minutes. If we were to attempt to stack a 30-minute recording of Jupiter, it would rotate by over 18 degrees throughout the recording, which would cause the final output of our algorithm to be horizontally blurred, obscuring features that would otherwise be enhanced with a still planet. This means that it is ideal for upscaling data to be captured at a high frequency over a small period of time, with the maximum acceptable period of time depending on the resolution of the optical system and the angular velocity of the planet being captured.  
+                    </p>
+                    <p>
+                        Alongside the effects of planetary rotation, the diffraction limit also plays an important role in limiting the maximum achievable quality when upscaling images. Light refracts when passing through a lens, reaching the focal plane as a small disc instead of a precise point. Drizzle operates under the assumption that small source features are obscured when a captured image is pixelated, but can be restored by monitoring the change in individual pixels as the features cross pixel boundaries. The physical behavior of light causes individual light sources to always resolve as a small disc, which means that the true footprint of small enough source features is always obscured in the final captured image. This means that no matter how much source data we use, there is a physical limit to what we are able to extract from the optical system through Drizzle.
+                    </p>
+                </div>
+                <h2 class="section-title">Conclusions</h2>
+                <div class="section-content">
+                    <p>
+                        In general, this project went fairly smoothly. We kept a very steady pace in implementing each of the components of our project, and although our workload increased slightly towards the end of the semester when integrating the components together, we never felt a lot of stress, and we consistently made good progress at the expected rate throughout the weeks we spent on this project. We communicated actively, met frequently, and kept ourselves accountable for the work that we intended to complete throughout the semester.
+                    </p>
+                    <p>
+                        The main unexpected difficulty we faced was in the memory management for this project, since it ended up being very difficult to manage all of the SDRAM reads and writes that we needed. Fortunately, we implemented this relatively early in the process, so we had plenty of time to work through it, but it was still more trouble than we expected to manage all the data in a way that allowed us to integrate our testbench work with the FPGA hardware. Aside from this, since the project was so SDRAM-focused, we were limited in the amount of work we could perform in ModelSim, so a lot of the development process for this project had to take place on the FPGA itself, which extended the time that it took to implement the full project by a lot.
+                    </p>
+                    <p>
+                        If we were to implement this project again, I don’t think that we would change much of the way that we implemented it. Something we considered was using M10k memory as a cache to prevent repeated read operations for values in the accumulator buffer, but we decided not to do this because the increase in speed would not be worth the extra work managing an additional layer of memory, especially when the total speed of the algorithm is mainly limited by the speed of memory access when refreshing the display region, which can’t be accelerated through M10k caching. The current speed of our algorithm already outpaces the collection rate from a cheap telescope, and there would be no increase in the quality of the output, so we are quite content with what we have created.
+                    </p>
+                    <p>
+                        Overall, we are very happy with the final design of our system. It performs exactly as we had hoped, successfully creating an upscaled image with visibly better quality than the input images. We are happy with both the accuracy and the speed of this computed image, and we found this to be an exciting and interesting way to learn more about astrophotography. We hope that you have enjoyed learning about this project as much as we have enjoyed making it!
+                    </p>
+                </div>
+                <h2 class="section-title">Work Distribution</h2>
+                <div class="section-content">
+                    <p>
+                        Throughout this project, August and Michelle collaborated on nearly everything, with only a few exceptions. The workload was as close to 50/50 as possible, and both partners are very happy with the work distribution and pacing of the project. The only parts that weren’t worked on by both partners are as follows:
+                    </p>
+                    <p>
+                        <strong>Michelle Yang</strong>
+                        wrote the HPS code for loading images, as well as the final software design and the center of mass calculation. She also implemented the COM module in Verilog, and independently tested it in ModelSim.
+                    </p>
+                    <p>
+                        <strong>August Druzgal</strong>
+                        designed the SDRAM bus master module, and he implemented the Qsys modifications necessary to support the base project. He also designed the initial Drizzlerator module.
+                    </p>
+                    <p>
+                        Even for these exceptions, both partners made a point to fully understand all parts of the project, and both partners worked in-depth with the contributions of the other. We followed a policy of reviewing each other’s work extensively, so there was never any ambiguity about what the other partner had completed or how it worked.
+                    </p>
+                </div>
+            </section>
+        </article>
+    </main>
+    <footer id="footer">
+        <div class="footer-content">
+            <p class="copyright">Copyright © Michelle Yang 2026</p>
+            <div class="footer-icons">
+                <a href="https://www.linkedin.com/in/michelle-yang-63080225b/" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="LinkedIn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+                    </svg>
+                </a>
+                <a href="mailto:yangmichelle1121@gmail.com" class="icon-link" aria-label="Email">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="4" width="20" height="16" rx="2"/>
+                        <path d="M22 6l-10 7L2 6"/>
+                    </svg>
+                </a>
+                <a href="https://github.com/myang1121" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="GitHub">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+    </footer>
+    <script src="./js/script.js"></script>
+</body>
+</html>

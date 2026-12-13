@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multiprocessor Drum Synthesis | Michelle Yang</title>
+    <link rel="icon" type="image/png" href="../images/girl_cat_computer.png">
+    <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+    <header id="header">
+        <nav class="navigation-bar">
+            <div class="nav-left">
+                <img class="nav-avatar" src="../images/girl_cat_computer.png" alt="girl cat computer" width="173px" height="auto">
+                <h1 class="nav-title">Michelle Yang</h1>
+            </div>
+            <div class="nav-right">
+                <a class="nav-link active" href="../index.html">Projects</a>
+                <a class="nav-link" href="../notes.html">Notes</a>
+                <a class="nav-link" href="../blog.html">Blog</a>
+                <a class="nav-link" href="../about.html">About</a>
+                <a class="nav-link" href="../others.html">Others</a>
+            </div>
+        </nav>
+    </header>
+    <hr>
+    <main id="main-content">
+        <article class="project-article" id="top">
+            <header class="project-header">
+                <h1 class="project-main-title">Multiprocessor Drum Synthesis</h1>
+            </header>
+            <figure class="project-hero">
+                <div class="project-hero-media">
+                    <iframe width="560" height="315" src="https://www.youtube.com/embed/xsarTHgothA?si=UfDiA6ck4E1N0S4N" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                </div>
+                <figcaption class="project-hero-caption">Multiprocessor Drum Synthesis on Cyclone V DE1-SoC FPGA Demonstration Video</figcaption>
+            </figure>
+            <section class="project-section" id="introduction">
+                <h2 class="section-title">Introduction</h2>
+                <div class="section-content">
+                    <p>
+                        In this project, we simulate the 2D wave equation on a rectangular mesh to produce drum-like sounds. The amplitude of the center node in the mesh is sampled and streamed to an audio DAC at 48 kHz. The simulation includes a nonlinear effect related to the instantaneous tension in the mesh that produces the pitch glide heard in real drums.
+                    </p>
+                    <p>
+                        The challenge of this project is to use hardware resources on the DE1-SoC FPGA (DSP and M10K memory blocks) as wisely as possible to simulate the largest drum possible. Our parallelization strategy models the drum as a rectangular grid of nodes. When we start updating the drum (having just sent the last audio sample out to the DAC), we update every node in a particular row of the drum in parallel, and having finished that row, we walk up one row and compute the next row in serial. The width of the drum is limited by the number of DSP multipliers available, and the height is limited by the number of clock cycles available within the 20.83 microsecond audio sample period (1/48000 seconds). With careful implementation, our parallelization strategy allows us to exhaust every DSP unit and available M10K memory before we meet the timing deadline.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig1.png" alt="Columns compute in parallel, row in series diagram">
+                        <figcaption><strong>Figure 1:</strong> Columns compute in parallel, row in series diagram</figcaption>
+                    </figure>
+                    <p>
+                        In ModelSim, we started by integrating the discretized 2D wave equation for a single node with zero boundary conditions. The discretized equation, derived by applying finite differences and a Taylor series approximation to remove the inverse term (as detailed in the Mathematical Design section), computes each node’s next-timestep amplitude from its four spatial neighbors (top, bottom, left, right), its current and previous amplitudes, and a parameter rho controlling the wave propagation speed. We verified that this single node produced a damped sinusoidal oscillation, then extended it to a column of 30 nodes with a state machine that walks from the bottom of the column to the top, reading and writing amplitudes from two M10K blocks (one for the current timestep and one for the previous timestep). We then used a generate statement to instantiate and connect multiple columns into a 30x30 grid. Finally, we scaled the 30x30 version to a dynamically adjustable rectangular grid, and by carefully wiring the drum’s synchronization signals to an audio bus master state machine, we were able to put the drum on the FPGA.
+                    </p>
+                    <p>
+                        PIO ports were instantiated using Altera IP in Platform Designer (formerly Qsys) to enable communication between the ARM processor and the FPGA. The HPS acts as the user interface, running a C program that allows easy configuration of drum parameters (grid size, initial pyramid amplitude, damping, pitch glide tension, etc.) at runtime. These parameters are written to PIO ports that the FPGA reads combinationally, and changes take effect on the next drum strike. Pressing KEY[1] on the FPGA re-initializes all M10K blocks with a pyramid-shaped displacement, and upon release, the drum begins computing and producing audio. A read-only output PIO port sends the FPGA-measured computation cycle count back to the HPS, so we can verify that the drum update finishes well within the 20.83 microsecond deadline for any given grid size.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig2.png" alt="ARM to FPGA PIO communication diagram">
+                        <figcaption><strong>Figure 2:</strong> ARM to FPGA PIO communication diagram</figcaption>
+                    </figure>
+                </div>
+                <h2 class="section-title">Mathematical Design</h2>
+                <h3 class="sub-section-title"><u>The Wave Equation</u></h3>
+                <div class="section-content">
+                    <p>
+                        The continuous form of the 2D wave equation for a given node is defined by the following formula, where <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>c</mi><annotation encoding="application/x-tex">c</annotation></semantics></math> is the speed of sound, and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> is the out-of-plane amplitude of the node. This equation relates the vertical acceleration of a node at a point in time to the current horizontal accelerations and vertical position of the node, allowing us to continuously simulate the motion experienced by a drum membrane over time, given realistic starting conditions.
+                    </p>
+                    <p>
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><msup><mi>c</mi><mn>2</mn></msup></mfrac><mfrac><mrow><msup><mi>d</mi><mn>2</mn></msup><mi>u</mi></mrow><mrow><mi>d</mi><msup><mi>t</mi><mn>2</mn></msup></mrow></mfrac><mo>=</mo><mfrac><mrow><msup><mi>d</mi><mn>2</mn></msup><mi>u</mi></mrow><mrow><mi>d</mi><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac><mo>+</mo><mfrac><mrow><msup><mi>d</mi><mn>2</mn></msup><mi>u</mi></mrow><mrow><mi>d</mi><msup><mi>y</mi><mn>2</mn></msup></mrow></mfrac><mo>−</mo><mi>η</mi><mfrac><mrow><mi>d</mi><mi>u</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">\frac{1}{c^2}\frac{d^2u}{dt^2}=\frac{d^2u}{dx^2}+\frac{d^2u}{dy^2}-\eta\frac{du}{dt}</annotation></semantics></math>
+                        This equation can be used to create an accurate simulation, but due to the continuous nature of the equation, it needs to be discretized before it can be implemented on an FPGA. The process of converting this equation from the continuous form to the discretized form is elaborated both in the lecture recordings and on the course webpage, linked <a href="https://vanhunteradams.com/DE1/Drum/Discretization.html">here</a>. Following the process defined in these notes yields the following discretized form of the above equation:
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">{</mo><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>−</mo><mn>4</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo stretchy="true" form="postfix">]</mo></mrow><mo>+</mo><mn>2</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>−</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac><mo stretchy="true" form="postfix">]</mo></mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo stretchy="true" form="postfix">}</mo></mrow></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=\left[1+\frac{\eta\Delta t}{2}\right]^{-1}\left\{\rho_{eff}\left[u^{n}_{i+1,j}+u^{n}_{i-1,j}+u^{n}_{i,j+1}+u^{n}_{i,j-1}-4u^{n}_{i,j}\right]+2u^{n}_{i,j}-\left[1+\frac{\eta\Delta t}{2}\right]u^{n-1}_{i,j}\right\}</annotation></semantics></math>
+                        In this equation, there are a few important parameters. First, consider every <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> value. With the current time step being <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>, this equation computes the amplitude of the node <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">u_{i,j}</annotation></semantics></math> at time step <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n+1</annotation></semantics></math>, given its own amplitude at the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n-1</annotation></semantics></math> time steps, along with the amplitudes of the surrounding nodes. Additionally, we use the variables <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><annotation encoding="application/x-tex">\Delta t</annotation></semantics></math>, and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>η</mi><annotation encoding="application/x-tex">\eta</annotation></semantics></math> to define the pitch, time step, and damping respectively. Now, we will convert this equation into something we can synthesize in Verilog. Currently, we can’t efficiently encode this in Verilog because of the multiple products being computed, as well as the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">\left[1+\frac{\eta\Delta t}{2}\right]^{-1}</annotation></semantics></math> inverse power expression on the left. To start, it is important to note that
+                        <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><annotation encoding="application/x-tex">\Delta t</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>η</mi><annotation encoding="application/x-tex">\eta</annotation></semantics></math> always appear as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac><annotation encoding="application/x-tex">\frac{\eta \Delta t}{2}</annotation></semantics></math>, so we can define a new value, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math>, which represents them both. Additionally, to simplify the representation of our equation, we can define a value <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>, representing the sum <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mi>h</mi><msub><mi>o</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>−</mo><mn>4</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo stretchy="true" form="postfix">]</mo></mrow><mo>+</mo><mn>2</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup></mrow><annotation encoding="application/x-tex">rho_{eff}\left[u^{n}_{i+1,j}+u^{n}_{i-1,j}+u^{n}_{i,j+1}+u^{n}_{i,j-1}-4u^{n}_{i,j}\right]+2u^{n}_{i,j}</annotation></semantics></math>. This gives us: <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">T = \frac{\eta \Delta t}{2}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi><mo>=</mo><mi>r</mi><mi>h</mi><msub><mi>o</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>−</mo><mn>4</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo stretchy="true" form="postfix">]</mo></mrow><mo>+</mo><mn>2</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup></mrow><annotation encoding="application/x-tex">U = rho_{eff}\left[u^{n}_{i+1,j}+u^{n}_{i-1,j}+u^{n}_{i,j+1}+u^{n}_{i,j-1}-4u^{n}_{i,j}\right]+2u^{n}_{i,j}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">{</mo><mi>U</mi><mo>−</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo stretchy="true" form="postfix">}</mo></mrow></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=\left[1+T\right]^{-1}\left\{U-\left[1+T\right]u^{n-1}_{i,j}\right\}</annotation></semantics></math>
+                    </p>
+                    <p>
+                        Now, we can transform this equation to make it easier to compute with hardware. Consider how <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">\left[1+T\right]^{-1}</annotation></semantics></math> evaluates if <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> is small:
+                    </p>
+                    <p>
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>T</mi></mrow></mfrac><mo>≈</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>−</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">\left[1+T\right]^{-1}=\frac{1}{1+T}\approx\left[1-T\right]</annotation></semantics></math>
+                    </p>
+                    <p>
+                        This suggests that, rather than performing an inverse power or division operation to compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mi>−</mi><mn>1</mn></mrow></msup><annotation encoding="application/x-tex">\left[1+T\right]^{-1}</annotation></semantics></math>, we can simply compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>−</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">\left[1-T\right]</annotation></semantics></math> to obtain a very close approximation of the result without performing any expensive hardware operations. We can also take advantage of this to distribute all of the multiplied values to expand the equation fully:
+                    </p>
+                    <p>
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>−</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">{</mo><mi>U</mi><mo>−</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>+</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo stretchy="true" form="postfix">}</mo></mrow></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=\left[1-T\right]\left\{U-\left[1+T\right]u^{n-1}_{i,j}\right\}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mn>1</mn><mo>−</mo><mi>T</mi><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">{</mo><mi>U</mi><mo>−</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>+</mo><mi>T</mi><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo stretchy="true" form="postfix">}</mo></mrow></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=\left[1-T\right]\left\{U-u^{n-1}_{i,j}+Tu^{n-1}_{i,j}\right\}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><mi>U</mi><mo>−</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>+</mo><mi>T</mi><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><mi>T</mi><mi>U</mi><mo>+</mo><mi>T</mi><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><msup><mi>T</mi><mn>2</mn></msup><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=U-u^{n-1}_{i,j}+Tu^{n-1}_{i,j}-TU+Tu^{n-1}_{i,j}-T^2u^{n-1}_{i,j}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><mi>U</mi><mo>−</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><mi>T</mi><mi>U</mi><mo>+</mo><mn>2</mn><mi>T</mi><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><msup><mi>T</mi><mn>2</mn></msup><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=U-u^{n-1}_{i,j}-TU+2Tu^{n-1}_{i,j}-T^2u^{n-1}_{i,j}</annotation></semantics></math>
+                    </p>
+                    <p>
+                        Now, since this formula expresses the discretized wave equation as a collection of individual expressions, with the only multiplications occurring as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>×</mo><mi>x</mi></mrow><annotation encoding="application/x-tex">T\times x</annotation></semantics></math> or in our definition of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>, we have a unique opportunity to remove almost every multiplication by assigning <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><msup><mn>2</mn><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">T=2^n</annotation></semantics></math>, and then by using shift operations instead of multiplies in our Verilog implementation. Because <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> has a fixed value that does not change relative to the current state of the drum, this leaves us with just one necessary multiplication operation, included in our computation of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>. The final step that we must consider in our mathematical formulation is how we compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>. The equation given in the project notes is as follows:
+                    </p>
+                    <p>
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mo>=</mo><mi>m</mi><mi>i</mi><mi>n</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>0.49</mn><mo>,</mo><msub><mi>ρ</mi><mn>0</mn></msub><mo>+</mo><msup><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>u</mi><mrow><mi>c</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>e</mi><mi>r</mi></mrow></msub><mo>×</mo><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mo stretchy="true" form="postfix">]</mo></mrow><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\rho_{eff}=min\left(0.49, \rho_0+\left[u_{center}\times G_{tension}\right]^2\right)</annotation></semantics></math>
+                    </p>
+                    <p>
+                        Similarly to our <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> value, we can select a <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math> value of the form <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mo>=</mo><msup><mn>2</mn><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">G_{tension}=2^n</annotation></semantics></math>, and we can perform the multiplication operation using a shift operation instead of a multiplier. This means that we can compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math> using just one multiplier, to compute the square, and since <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math> is the same for every node in the current time step, we can reuse the result for all computations we do in each time step. This leaves us with the following set of equations which we can implement in Verilog, using shift operations where applicable to compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u^{n+1}_{i,j}</annotation></semantics></math> with just 1 multiplication operation each:
+                    </p>
+                    <p>
+                        <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mfrac><mrow><mi>η</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">T = \frac{\eta \Delta t}{2}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi><mo>=</mo><mi>r</mi><mi>h</mi><msub><mi>o</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>+</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><mo>−</mo><mn>4</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><mo stretchy="true" form="postfix">]</mo></mrow><mo>+</mo><mn>2</mn><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup></mrow><annotation encoding="application/x-tex">U = rho_{eff}\left[u^{n}_{i+1,j}+u^{n}_{i-1,j}+u^{n}_{i,j+1}+u^{n}_{i,j-1}-4u^{n}_{i,j}\right]+2u^{n}_{i,j}</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><mo>=</mo><mi>m</mi><mi>i</mi><mi>n</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>0.49</mn><mo>,</mo><msub><mi>ρ</mi><mn>0</mn></msub><mo>+</mo><msup><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>u</mi><mrow><mi>c</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>e</mi><mi>r</mi></mrow></msub><mo>×</mo><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mo stretchy="true" form="postfix">]</mo></mrow><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\rho_{eff}=min\left(0.49, \rho_0+\left[u_{center}\times G_{tension}\right]^2\right)</annotation></semantics></math> <math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><mo>=</mo><mi>U</mi><mo>−</mo><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><mi>T</mi><mi>U</mi><mo>+</mo><mn>2</mn><mi>T</mi><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><mo>−</mo><msup><mi>T</mi><mn>2</mn></msup><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup></mrow><annotation encoding="application/x-tex">u^{n+1}_{i,j}=U-u^{n-1}_{i,j}-TU+2Tu^{n-1}_{i,j}-T^2u^{n-1}_{i,j}</annotation></semantics></math>
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="hardware">
+                <h2 class="section-title">Hardware Considerations</h2>
+                <div class="section-content">
+                    <p>
+                        In the FPGA implementation, nearly all values are represented using signed 1.17 fixed-point format. This format is appropriate because it allows a single DSP block to perform two multiplications, with the hardware being placed such that each DSP block is distributed between up to two different iterators in the final compiled design. This allows us to double the theoretical total amount of multiplication operations that we can perform in our system. Along with the increased amount of multiplies, this value and provides a dynamic range of approximately <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>±</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">\pm 1</annotation></semantics></math>, providing the greatest possible fractional depth while still enabling dual-operation use of each DSP module. Mathematically, fixed-point addition and subtraction are identical to integer addition and subtraction. To implement multiplication, we modified the 4.23 signed fixed-point multiplier that we used in the Mandelbrot Set project, which was sourced from the 7.20 signed fixed point multiplier in the Lorenz System project. This multiplier multiplies two signed 1.17 fixed-point values to produce an intermediate 2.34 fixed-point result. The result is then truncated back to 1.17 format by removing the 17 least significant fractional bits and the upper integer bits beyond the target range, preserving the sign bit and the appropriate 17 lower bits. This introduces a very slight loss of precision with each multiplication, but the effect that this has on the system is not noticeable. Alongside the fixed-point values, the values for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math> are assigned in the form of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mi>n</mi></msup><annotation encoding="application/x-tex">2^n</annotation></semantics></math>, with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">T=n</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><mo>=</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">G_{tension}=n</annotation></semantics></math> for a small unsigned integer <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>. This provides the convenience of implementing their respective multiplications by simply shifting another value by their current assignment.
+                    </p>
+                    <p>
+                        As a consequence of performing fixed point operations with such a small dynamic range, it is notable that large <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> values have the possibility of resulting in a computation that causes an overflow or underflow error in the calculations performed in the Verilog code. While this isn’t a great concern for the multiplication operations, since all values are less than or equal to 1, it is particularly notable that the computation of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math> is at risk of overflowing when adding the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> values of many nodes together concurrently. To mitigate the possibility of overflow errors, this adds the additional constraint to our system that we need to select starting <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> values such that <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mn>0</mn></msubsup><mo>≤</mo><mfrac><mn>1</mn><mn>8</mn></mfrac></mrow><annotation encoding="application/x-tex">u_{i,j}^0\leq\frac{1}{8}</annotation></semantics></math> for all <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>. An additional concern is that nodes at the edge of the drum have one or more missing neighbor nodes, so it is necessary to consider what values are appropriate to assign to these missing inputs. For the full simulation, it is most accurate to simply assign a constant amplitude of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">u=0</annotation></semantics></math> for all edge conditions, since this clamps the amplitude of the edges at the middle of the oscillation and accurately represents the real effect of a drum’s fabric being clamped to its edge.
+                    </p>
+                    <p>
+                        One final mathematical concern, before discussing the Verilog implementation, is to note the risk of spatial aliasing if simply initializing every node on the surface of the drum with the same amplitude. If every node is initialized to an amplitude of <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mn>1</mn><mn>8</mn></mfrac><annotation encoding="application/x-tex">\frac{1}{8}</annotation></semantics></math>, for example, the edges will have a "cliff", where the amplitude drops violently from <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mn>1</mn><mn>8</mn></mfrac><annotation encoding="application/x-tex">\frac{1}{8}</annotation></semantics></math> to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>. This causes the sound created by the simulation to be chaotic and unpleasant, as the concurrent steps cause the drum mesh to move in unnatural ways. The same issue exists when initializing only the center vertex with a high amplitude, and all other vertices to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>, and with any other initialization pattern that results in the edges not smoothly transitioning from a high center amplitude to a near-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math> edge amplitude. To ensure a realistic starting state, we decided to initialize our drum in a pyramid pattern, making use of an added "step" input to the system to allow us to define how high each layer in the pyramid is relative to the previous one. Initializing the drum this way means that doubling the width of the drum and halving the step results in the center node initializing with the same default amplitude, and it allowed us to dynamically scale our starting conditions to match what was necessary for the current drum setup.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="verilog">
+                <h2 class="section-title">Verilog</h2>
+                <div class="section-content">
+                    <p>
+                        Our drum simulation was implemented in Verilog following the above mathematical outline, using the following modules to implement and organize the steps needed to compute each frame of the drum output:
+                    </p>                 
+                    <dl>
+                        <dt>rho_sum_module()</dt>
+                        <dd>
+                            <p>Given
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i+1,j}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i-1,j}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j+1}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j-1}</annotation></semantics></math>,
+                            and
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j}</annotation></semantics></math>,
+                            this module computes
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>
+                            in a hardware implementation of the formula outlined above.</p>
+                        </dd>
+                        <dt>compute_module()</dt>
+                        <dd>
+                            <p>Given
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i+1,j}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i-1,j}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j+1}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j-1}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u^{n-1}_{i,j}</annotation></semantics></math>,
+                            and
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u^{n}_{i,j}</annotation></semantics></math>,
+                            this module computes
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u^{n+1}_{i,j}</annotation></semantics></math>
+                            in a hardware implementation of the formula outlined above.</p>
+                        </dd>
+                        <dt>M10k_column_block</dt>
+                        <dd>
+                            <p>This module stores the amplitude values for a column in the drum, and
+                            contains logic to initialize these values to an appropriate default
+                            state.</p>
+                            </dd>
+                            <dt>compute_column()</dt>
+                        <dd>
+                            <p>Given a wide range of inputs, elaborated on below, this module
+                            iterates through a column of nodes, using the compute_module to
+                            sequentially update the amplitudes of each node in the column.</p>
+                        </dd>
+                        <dt>drum_grid()</dt>
+                        <dd>
+                            <p>Given another wide range of inputs, elaborated on below, this module
+                            contains a selection of compute_column() modules, which it meshes
+                            together to create a full grid. This module acts as the top
+                            implementation layer, only exposing the computed amplitude at each step
+                            and allowing the rest of the system to interact with the configuration
+                            of the drum in a few controlled ways. It also handles all necessary
+                            initialization and control behavior needed to operate the drum.</p>
+                        </dd>
+                    </dl>
+                    <figure class="content-figure">
+                        <img src="./images/fig3.png" alt="Single node diagram">
+                        <figcaption><strong>Figure 3:</strong> Single node diagram</figcaption>
+                    </figure> 
+                </div>
+                <h3 class="sub-section-title"><u>The Compute Module</u></h3>
+                <div class="section-content">
+                    <p>
+                        The compute module is a direct arithmetic-to-Verilog translation of the formulas outlined in the mathematical background section. The compute_module is implemented using only unclocked hardware operations, ensuring that it begins computing the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math> value for the current node as soon as the inputs are available, and it finished computing this value well before the next clock signal. This is important because it means that, when iterated over a range of nodes, the input values needed to compute the next amplitude can be assigned at the same time as the value computed by this module for the current node is read, allowing the creation of a single-cycle pipeline using this module. Internally, this module uses the rho_sum_module to compute <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>, which is implemented similarly to maintain the required unclocked behavior.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>The M10k Module</u></h3>
+                <div class="section-content">
+                    <p>
+                        Our M10k module is implemented as the standard M10k implementation, provided in Mandelbrot Set project, with some adjustments to allow it to dynamically initialize to contain the correct default memory values. This module is used to store both the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math> and the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n-1}</annotation></semantics></math> values needed in the compute column module, and it contains enough space to store a value for every node in a maximally sized column. To initialize the values in this memory block, it makes use of a mem_reset input, which iteratively resets the memory based on the current height of the column, the step input, and the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> position of the column in the grid. To fully initialize the column, mem_reset must be held high for one clock cycle for each node in the column, interrupting the standard behavior of the M10k memory. When not in reset, memory can be read and written using the read_address and write_address inputs and the d and q outputs. There is a 1-cycle delay for memory to be written into the module, and a 2 cycle delay for memory to be read from the module.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>The Compute Column Module</u></h3>
+                <div class="section-content">
+                    <p>
+                        The compute column module contains a state machine, which uses the compute module to iteratively compute the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math> values for every node in the column. When reset is set to high, the module resets to the 0 index, beginning computation of each amplitude at the bottom of the column before moving sequentially to the top. After computing <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math> for all nodes in the column, it signals completion of the computation using the done output, halting the state machine until it is signaled to compute the next frame through reset. The mem_reset input can be used to fully reset the state of the column, resetting both the state machine and the internal memory.
+                    </p>
+                    <p>
+                        Internally, the compute column module contains several necessary features, which it uses to track and update the current state of the column. It contains two M10k blocks, one representing the current state of the column at time step <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>, and another representing the state of the column at time step <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n-1</annotation></semantics></math>. These M10k blocks are both reset using the mem_reset input. Additionally, each compute column module contains a compute module, which it supplies the correct pipelined inputs to in order to compute values for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math>. The module takes in the inputs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mi>h</mi><mi>o</mi></mrow><annotation encoding="application/x-tex">rho</annotation></semantics></math>, and init_step, which it supplies to the appropriate submodules.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig4.png" alt="Pipeline inputs diagram">
+                        <figcaption><strong>Figure 4:</strong> Pipeline inputs diagram</figcaption>
+                    </figure> 
+                    <p>
+                        The state machine ensures that all values required to drive the compute module for each node are available at the same clock cycle, and that memory is read from and written to accordingly to enable pipelined single-cycle iterations through the entire column. All states make use of four registers, holding the values for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j-1}^{n}</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>, and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n-1}</annotation></semantics></math> for the current vertex. These values are shifted in each step such that <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi><mo>=</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">j=j+1</annotation></semantics></math>, with the current amplitudes held in each register reflecting this. The state machine is implemented as follows:
+                    </p>
+                    <dl>
+                        <dt>reset</dt>
+                        <dd>
+                            <p>While in reset, the state is set to 0, the done output is set to 0,
+                            writes are disabled, and all values used in the state machine are
+                            reinitialized to 0.</p>
+                        </dd>
+                        <dt>state 0</dt>
+                        <dd>
+                            <p>The state machine begins reading the amplitude of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n}</annotation></semantics></math>.
+                            It assigns
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>
+                            to
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>,
+                            as the edge condition at the bottom of the column.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            currently represents
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>−</mi><mn>2</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,-2}^{n}</annotation></semantics></math>,
+                            and the state transitions to state 1.</p>
+                        </dd>
+                        <dt>state 1</dt>
+                        <dd>
+                            <p>The state machine begins reading the amplitude of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,1}^{n}</annotation></semantics></math>,
+                            as well as
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n-1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>,
+                            and the value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            currently represents
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>−</mi><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,-1}^{n}</annotation></semantics></math>,
+                            and the state transitions to state 2.</p>
+                        </dd>
+                        <dt>state 2</dt>
+                        <dd>
+                            <p>The state machine begins reading the amplitude of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,1}^{n}</annotation></semantics></math>,
+                            as well as
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n-1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j-1}^{n}</annotation></semantics></math>,
+                            the value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>,
+                            and the value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,1}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>.
+                            The value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n-1}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n-1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            currently represents
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n}</annotation></semantics></math>.
+                            Now, all input fields are filled, and by the next clock cycle, the
+                            compute module will have computed
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,0}^{n+1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+                            is initialized with a value of 0, to track the current node. The state
+                            transitions to state 3.</p>
+                        </dd>
+                        <dt>state 3</dt>
+                        <dd>
+                            <p>The state machine begins writing
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math>
+                            into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+                            memory index
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>,
+                            and
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n-1</annotation></semantics></math>
+                            memory index
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>.
+                            The state machine also begins reading the amplitude of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>2</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+2}^{n}</annotation></semantics></math>,
+                            as well as
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n-1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j-1}^{n}</annotation></semantics></math>,
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>,
+                            and the value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>.
+                            The value read for
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n-1}</annotation></semantics></math>
+                            shifts into
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n-1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>
+                            currently represents
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math>.
+                            By the next clock cycle, the compute module will have computed
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math>.
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+                            is incremented by 1. As
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+                            approaches the top of the column, prepare the boundary condition as
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n}</annotation></semantics></math>
+                            instead of a value read from memory, and when
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+                            reaches the top, assert done as soon as the last memory writes are
+                            initialized. Stay in state 3.</p>
+                        </dd>
+                    </dl>
+                    <figure class="content-figure">
+                        <img src="./images/fig5.png" alt="Column State Machine Diagram">
+                        <figcaption><strong>Figure 5:</strong> Column State Machine Diagram</figcaption>
+                    </figure>
+                    <p>
+                        With this implementation, the only values used to compute each <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math> value are sourced from the M10k memory or shifted from a register that sourced it from the M10k memory, so no computations made by the compute module for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n+1}</annotation></semantics></math> can influence the result of the value computed by the compute module for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup><annotation encoding="application/x-tex">u_{i,j+1}^{n+1}</annotation></semantics></math>. This ensures that, although the iterator is iterating from the bottom to the top of the column, all computed values are computed independently of each other, and the memory in each frame updates as if the entire surface of the drum was updated at once.
+                    </p>
+                    <p>
+                        Two notable input values that are not supplied by the compute column module directly, but are required by the compute module, are the inputs <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i-1,j}^{n}</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i+1,j}^{n}</annotation></semantics></math>. These values are sourced as inputs to the module, but it is important that they are driven correctly to ensure that the compute module uses the correct values at each step. To support this, the column module contains an additional output, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mi>o</mi><mi>u</mi><mi>t</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j-out}^{n}</annotation></semantics></math>, which exposes its own current <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math> value to neighboring column modules. This value is clocked appropriately in the state machine, and then wired to the neighboring appropriate inputs, to supply those modules with the needed value, while this column receives the same outputs from each of the neighboring columns. By doing this, sets of columns can be threaded together to create full grids, with each <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j}^{n}</annotation></semantics></math> memory access being used concurrently in three neighboring compute modules across the grid. Additionally, horizontally edge conditions are easily set by assigning the left or right input to <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math>.
+                    </p>
+                    <p>
+                        To implement dynamic drum resizing, we supply the configuration inputs current_num_rows and current_num_cols to each column, indicating the current size of the grid, and we cut off the vertical computation based on the current column height. Our drum design differs from the design requirements in that, instead of only implementing dynamic column heights, we also implemented dynamic row lengths. We did this by making use of the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>u</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>−</mo><mi>o</mi><mi>u</mi><mi>t</mi></mrow><mi>n</mi></msubsup><annotation encoding="application/x-tex">u_{i,j-out}^{n}</annotation></semantics></math> value, and creating an artificial edge condition by replacing this value with <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0</mn><annotation encoding="application/x-tex">0</annotation></semantics></math> if the column is outside of the computed region. Internally, each column still computes new values for its own nodes as if it was active in the simulation, but the values it computes are not used in the "real" portion of the simulation due to this condition, so the system behaves as if the column doesn’t exist. We found that this was a very clean and intuitive way to give the user of the system more control over the drum.
+                    </p>
+                    <p>
+                        Finally, the column exposes the amplitude of its center node through an output, center_ampl. This value is ready well before the column computation completes, but it is not used by the rest of the system until done is asserted, to confirm that the drum has finished updating. This defines a standard approach to interacting with the compute column module:
+                    </p>
+                    <ol>
+                        <li>
+                            <p>To initialize the drum, set mem_reset to high for num_rows clock cycles, and then set mem_reset to low to begin simulation.</p>
+                        </li>
+                        <li>
+                            <p>wait until done is asserted, then set reset to high for 1 clock cycle, and then low, to start computing the next frame.</p>
+                        </li>
+                        <li>
+                            <p>Each time done is asserted, read the center_ampl output to get the "sound" for this column.</p>
+                        </li>
+                    </ol>
+                </div>
+                <h3 class="sub-section-title"><u>The Drum Grid Module</u></h3>
+                <div class="section-content">
+                    <p>
+                        With the column module being designed to accommodate the inclusion of many columns in the system, the drum grid module is relatively simple in its design. The most important job that this module performs is in initializing MAX_COLS columns of height MAX_ROWS, using a generate statement to initialize the left and right edge columns with edge conditions, and to interlace all intermediary columns together following the method outlined in the previous subsection.
+                    </p> 
+                    <p>
+                        This module supplies all generated columns with the same reset, clock, mem_reset, <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math>, num_rows, and num_cols inputs. By doing this, the columns are naturally synchronized, with each column concurrently computing at the same <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> index within its respective nodes as all others. This means that done is asserted at the same time for every column, so we can simply expose done from the leftmost column to verify that computation has finished. Additionally, based on the num_rows inputs, this module selects the center_ampl output for the center column and exposes it as the amplitude for the whole drum. By doing this, the rest of the system can interact with the full drum grid module in the exact same way as if it was interacting with a single column, following the same process of initialization and resetting to receive an amplitude output.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig6.png" alt="Single Column of nodes">
+                        <figcaption><strong>Figure 6:</strong> Single Column of nodes</figcaption>
+                    </figure>
+                    <p>
+                        Along with initialization, this module performs an additional task that is necessary to complete the full drum simulation. This module contains the dynamic computation for <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>, using the additional <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\rho_0</annotation></semantics></math> and <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math> inputs, as well as the center amplitude, to dynamically perform the <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math> calculation outlined in the mathematical design section. This computed value is supplied to each compute module as <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ρ</mi><annotation encoding="application/x-tex">\rho</annotation></semantics></math>, implementing the pitch glide effect, and it is clocked to update each time done is asserted.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Audio Driver</u></h3>
+                <div class="section-content">
+                    <p>
+                        To turn the drum grid module amplitude output into real sound, at the top level of our Verilog implementation, we integrated our drum with the audio output bus master sample, sourced from the <a href="https://people.ece.cornell.edu/land/courses/ece5760/DE1_SOC/HPS_peripherials/Examples_version_18.html">Quartus examples page</a>, linked here and on the course webpage.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig7.png" alt="Audio subsystem">
+                        <figcaption><strong>Figure 7:</strong> Audio subsystem</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig8.png" alt="External bus to avalon bridge">
+                        <figcaption><strong>Figure 8:</strong> External bus to avalon bridge</figcaption>
+                    </figure>
+                    <p>
+                        The audio driver implemented in this example works by establishing a FIFO in which audio samples can be inserted, to later be played once they reach the end. Each time a sample is played, more space is made available in the FIFO, and the existing sample inserts new samples computed using DDS. To make it play our drum sounds, we had to make a few modifications. First, since the process of computing a drum audio sample happens in many cycles, we added a check to verify that the done output from the grid module is asserted before inserting the current amplitude into the FIFO. If done is not asserted, we restart the audio state machine back to state 0, so it can repeatedly check the condition until the grid has fully finished computing the current frame. Once done is asserted, we load the amplitude into the FIFO, and then we simply set reset for one clock cycle to signal the drum to start computing the next frame. This method of integrating the drum with the audio state machine enforces that the drum must fully complete a frame before it is used in the FIFO, and that the state machine must wait for this process to complete before adding anything new to the FIFO.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig9.png" alt="4 registers to interact with fifo space">
+                        <figcaption><strong>Figure 9:</strong> 4 registers to interact with fifo space</figcaption>
+                    </figure>
+                    <p>
+                        Finally, we assigned mem_reset to KEY[0], allowing a button press to trigger the reset of the drum grid, creating a new drum sound based on the current configuration. Rather than directly connecting the two, we also implemented a simple debounce counter at the top level to make sure that mem_reset was held high long enough for the column modules to fully reset, as detailed in the column compute module subsection above. Since mem_reset also pauses the compute column modules, the done output for the grid module is also held low, so this has the useful effect of pausing the audio state machine as well. Even though the audio state machine drives the reset loop for the drum grid, pressing the button at any point can’t result in broken audio frames because the audio state machine needs to wait for done to be asserted before it can signal a reset.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig10.png" alt="Audio Subsystem State Machine Diagram">
+                        <figcaption><strong>Figure 10:</strong> Audio Subsystem State Machine Diagram</figcaption>
+                    </figure>
+                    <p>
+                        All of this combined results in the following compiled RTL setup for our FPGA implementation:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig11.png" alt="RTL diagram of the FPGA design">
+                        <figcaption><strong>Figure 11:</strong> RTL diagram of the FPGA design</figcaption>
+                    </figure>
+                </div> 
+                <h3 class="sub-section-title"><u>PIO interface</u></h3>
+                <div class="section-content">
+                    <p>
+                        To communicate between the HPS and the FPGA, we implemented several PIO ports, which we used to configure the parameters that we wanted the user to be able to control during the drum simulation. These parameters are as follows:
+                    </p>
+                    <dl>
+                        <dt>pio_step_size</dt>
+                        <dd>
+                            <p>Change the step size used when initializing the M10k memory in the
+                            compute column modules. This value is fed directly to the M10k modules
+                            and used in their reset process, as detailed in the compute column
+                            subsection above.</p>
+                        </dd>
+                        <dt>pio_num_rows</dt>
+                        <dd>
+                            <p>Define the current number of rows in the simulation. Similarly to
+                            pio_step_size, this is sent to the compute column modules to determine
+                            how many rows to iterate over when computing each drum frame. Its usage
+                            is also detailed in the compute column subsection above.</p>
+                        </dd>
+                        <dt>pio_num_cols</dt>
+                        <dd>
+                            <p>Define the current number of columns used in the drum simulation.
+                            This value is utilized by the compute column modules in the exact same
+                            way as pio_num_rows, effectively defining which columns to ignore when
+                            computing drum frames.</p>
+                        </dd>
+                        <dt>pio_t</dt>
+                        <dd>
+                            <p>Define the
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math>
+                            value used by each compute module. This value is sent to the drum grid
+                            module, where it is distributed to all of the compute column modules to
+                            be used by their internal compute modules when iterating.</p>
+                        </dd>
+                        <dt>pio_rho_0</dt>
+                        <dd>
+                            <p>Define
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\rho_0</annotation></semantics></math>,
+                            which is used when computing
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>
+                            in the drum grid module.</p>
+                        </dd>
+                        <dt>pio_tension</dt>
+                        <dd>
+                            <p>Define
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math>,
+                            which is also used when computing
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>
+                            in the drum grid module.</p>
+                        </dd>
+                    </dl>
+                    <p>
+                        In addition to these parameters, we also implemented a single output PIO port, called pio_compute_time. This PIO is used to communicate the amount of clock cycles used by the FPGA to compute a full drum frame. Since each node is computed in a single cycle, and the initialization time of the column state machines is always the same, this value is the same for all frames computed with the same number of rows, so the first reported compute time value is accurate for all following frames. This value is sourced from a timer, implemented at the top level of the FPGA Verilog, which starts counting when the reset signal ends and stops counting when the done signal is raised by the drum grid module.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig12.png" alt="The qsys configuration">
+                        <figcaption><strong>Figure 12:</strong> The qsys configuration</figcaption>
+                    </figure>
+                </div>
+                <h3 class="sub-section-title"><u>HPS Software</u></h3>
+                <div class="section-content">
+                    <p>
+                        To create the configuration interface for our drum, we wrote a basic C program which runs on the HPS and provides the user with a command line interface that allows them to set the values used when computing drum frames through the PIO interface detailed above. To configure the drum, the user can execute the following commands:
+                    </p>
+                    <dl>
+                        <dt>rows=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>integer<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the number of rows used in the drum simulation.</p>
+                        </dd>
+                        <dt>cols=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>integer<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the number of columns used in the drum simulation.</p>
+                        </dd>
+                        <dt>init_step=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>integer<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the step size used when initializing the drum memory.</p>
+                        </dd>
+                        <dt>T=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>integer<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the T value used by the compute module, in the form of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mi>n</mi></msup><annotation encoding="application/x-tex">2^n</annotation></semantics></math>.</p>
+                        </dd>
+                        <dt>rho0=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>float<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\rho_0</annotation></semantics></math>
+                            value used when computing
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>.</p>
+                        </dd>
+                        <dt>tension=<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&lt;</mo><annotation encoding="application/x-tex">&lt;</annotation></semantics></math>integer<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>&gt;</mo><annotation encoding="application/x-tex">&gt;</annotation></semantics></math></dt>
+                        <dd>
+                            <p>Set the
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math>
+                            value used when computing
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ρ</mi><mrow><mi>e</mi><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">\rho_{eff}</annotation></semantics></math>,
+                            in the form of
+                            <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mi>n</mi></msup><annotation encoding="application/x-tex">2^n</annotation></semantics></math>.</p>
+                        </dd>
+                        <dt>reset</dt>
+                        <dd>
+                            <p>Reset the drum to the default configuration values.</p>
+                        </dd>
+                        <dt>help</dt>
+                        <dd>
+                            <p>Display a list of available commands.</p>
+                        </dd>
+                    </dl>
+                    <p>
+                        Through using these commands, the user can dynamically redefine the width and height of the drum, and they can modify the values used when computing the motion of the membrane to experiment with how these constants influence the final sound produced by the simulation. At any point, the user can press KEY[0] to trigger a drum sound, using the parameters they input into the program.
+                    </p>
+                    <p>
+                        To implement this program, we first initialize the PIO interface by memory mapping the PIO ports into program memory, giving us direct read/write access to the exposed PIO ports. Then, we write the default configuration values to the PIO ports, sending them to the FPGA. After initializing the PIO interface, we define a main loop which repeatedly reads characters from the command line, processing the current characters stored in the buffer when reading a newline character. Each time a command is recognized, the program modifies the corresponding PIO value, and then continues waiting for a new command. After executing any command, the program prints the current state of the drum, detailing all configuration values that are currently being used.
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Parallelization</u></h3>
+                <div class="section-content">
+                    <p>
+                        By using a single module to iterate over each column, we introduce parallelization into our design, allowing us to extend the width of the drum without increasing the total amount of clock cycles needed for the FPGA to compute each drum frame. Each column iterator operates independently of the others, but retains accuracy in its computations due to the synchronization between columns performed in the drum grid module. This design means that, on every clock cycle, an entire row is updated on each cycle This provides different theoretical limitations on our drum design based on the width and height; The height is limited by runtime, because the height of the drum determines how many cycles it takes for an individual column module to finish computing a frame, and the width of the drum is limited by the maximum amount of columns that can be created using the available hardware resources on the FPGA. The effects of these limitations will be discussed later, but
+                    </p>
+                </div>
+                <h3 class="sub-section-title"><u>Additional Design Notes</u></h3>
+                <div class="section-content">
+                    <p>
+                        When designing the Verilog for this project, due to the complexity of the complete system, we chose to design the system with as much modularity as possible, implementing each necessary feature as its own Verilog module. For example, rather than meshing the columns together at the top level, by implementing a grid module that only exposes the necessary control wires to drive the internal column compute modules, we were able to greatly limit the complexity of the interface between the audio subsystem and our drum simulation, with the bulk of each system functioning independently of the other. Each module serves primarily as an abstraction layer for the modules below it, ensuring that the parent module doesn’t need to interact with the internal implementation.
+                    </p>
+                    <p>
+                        In addition to our focus on modularity, we also designed the system with a heavy focus on making it configurable, with the idea that the user should have a high level of control over the system at runtime. We put extra work into implementing optional configurable values, like dynamic drum width adjustment or a dynamically adjustable <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> value, knowing that these features would make the complete system easier for us to debug and more interactive for the user.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="testing">
+                <h2 class="section-title">Testing</h2>
+                <div class="section-content">
+                    <p>
+                        Testing for this lab followed an incremental approach. We built and verified each piece in ModelSim, checked the accuracy of the waveforms by comparing them against the course website’s drum implementation examples, and exported amplitude values to Python to listen to the generated sound. If the output looked and sounded correct, we synthesized the ModelSim code with the FPGA top-level Verilog.
+                    </p>
+                    <p>
+                        Sometimes we had to go back and forth between ModelSim and the FPGA top-level Verilog when the implementation did not sound as expected. This happened especially when adjusting the initial amplitude pyramid to accommodate a variable number of rows and columns. In ModelSim, we ran the testbench_grid module and added the center amplitude signal to the wave view to observe the drum’s output. Running for 5,000,000 ns produced a clean decaying waveform. The testbench initializes a 59x59 drum, waits 2,000,000 ns, and then dynamically switches to a 29x29 drum to verify that runtime resizing works correctly. The number of rows and columns can be set to any value up to MAX_ROWS and MAX_COLS, for rectangular (non-square) drums, and horizontal and vertical step sizes are calculated to adjust for that to ensure the initialization pyramid still produces a smooth shape.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig13.png" alt="A dynamically resizing drum in testbench">
+                        <figcaption><strong>Figure 13:</strong> A dynamically resizing drum in testbench</figcaption>
+                    </figure>
+                    <p>
+                        Throughout this project, we debugged our system by exposing internal registers and memory values to LEDs, probing with an oscilloscope, and using SignalTap to capture signal traces while performing actions like pressing KEY[1], then comparing expected waveforms against actual behavior.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig14.jpg" alt="Debug using LED">
+                        <figcaption><strong>Figure 14:</strong> Debug using LED</figcaption>
+                    </figure>
+                    <p>
+                        When debugging our audio state machine integration, we made use of the LEDs to indicate the current status of many parts of our design. We assigned LED on/off values to the top level reset, mem_reset, fifo_space, done, and timer values, taking note in most cases of the very dim light produced by several of these indicators. Functioning similarly to a PWM controller, this showed us that wires like done and reset were toggling on and off very quickly, indicating that the audio state machine was correctly driving the grid module.
+                    </p>
+                    <p>
+                        All modules were designed to be individually testable and composable, so that the ModelSim testbench code could be synthesized and integrated into the FPGA top-level with minimal changes. Each module was individually verified before being combined in the FPGA top-level Verilog.
+                    </p>
+                    <p>
+                        All modules were designed to be individually testable and composable, so that the ModelSim testbench code could be synthesized and integrated into the FPGA top-level with minimal changes. Each module was individually verified before being combined in the FPGA top-level Verilog.
+                    </p>
+                </div>
+                <h2 class="section-title">Single Node</h2>
+                <div class="section-content">
+                    <p>
+                        We started with a single-node testbench where all four neighbors were tied to zero (zero boundary conditions) and the initial displacement was set to about 1/8 full scale in 1.17 fixed point. The current center node amplitude was set equal to the previous center node amplitude, to start the node at rest with some displacement rather than in motion. The expected output (from the course webpage) was a damped sinusoid, which is exactly what we saw in ModelSim.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig15.png" alt="The single node oscillating wave in testbench">
+                        <figcaption><strong>Figure 15:</strong> The single node oscillating wave in testbench</figcaption>
+                    </figure>
+                    <p>
+                        We started with rho = 1/16 (0.0625). The ModelSim waveform confirmed that the compute module’s arithmetic was working correctly.
+                    </p>
+                </div>
+                <h2 class="section-title">Single Column</h2>
+                <div class="section-content">
+                    <p>
+                        When implementing the column, there is a risk of accidentally mismanaging memory reads and writes within the column state machine, leading to incorrect values and synchronization within an audio frame. If, for example, the state machine were to use a newly computed n+1 amplitude as an input for the next node’s computation instead of the original n-timestep value, the entire drum simulation would become unconditionally unstable, the speaker would hiss and the amplitudes would blow up. Our pipeline design avoids this by ensuring that all inputs to the compute module for node j+1 are sourced either from M10K reads (which contain the original n-timestep values) or from registers that were loaded from those M10K reads, never from the compute module’s own output for node j.
+                    </p>
+                    <p>
+                        When we initially wrote this testbench in Week 1, we swapped i and j in the port connections — the "left/right" port names were being used for what were actually the "up/down" neighbors. Because the Laplacian sum is commutative (it just adds all four neighbors regardless of which direction they represent), this produced correct results. But before Week 2, we fixed the naming for clarity, since the swapping would matter once we wired columns together and the left and right registers actually connected to adjacent columns.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig16.png" alt="The column module in testbench">
+                        <figcaption><strong>Figure 16:</strong> The column module in testbench</figcaption>
+                    </figure>
+                </div>
+                <h2 class="section-title">30x30 grid</h2>
+                <div class="section-content">
+                    <p>
+                        After verifying the single column, we used generate statements to instantiate 30 columns and wire them together into a 30x30 grid. The center node’s amplitude waveform in ModelSim showed a decaying oscillation that, when exported and played back as audio in Python, sounded vaguely like a cowbell or woodblock, as expected for a small grid.
+                    </p>
+                    <p>
+                        We also added the nonlinear rho calculation to the ModelSim simulation and verified that the pitch-glide effect was audible, with the pitch starting higher and dropping as the amplitude decayed.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig17.png" alt="The amplitude of a 30x30 grid in testbench">
+                        <figcaption><strong>Figure 17:</strong> The amplitude of a 30x30 grid in testbench</figcaption>
+                    </figure>
+                </div>
+                <h2 class="section-title">Dynamically adjustable grid</h2>
+                <div class="section-content">
+                    <p>
+                        We extended the testbench to support dynamically adjustable grid sizes, where the number of active rows and columns could be changed at runtime via input signals (current_num_rows and current_num_cols). Columns beyond the active count output zero through the u_i_j_n_out boundary check, effectively acting as zero boundary conditions, and the M10K blocks were parameterized with MAX_ROWS = 86 to support drums up to 86 rows tall.
+                    </p>
+                    <p>
+                        We tested this variable-size drum in ModelSim before moving to the FPGA, verifying that changing the grid size mid-simulation produced the expected change in pitch and decay characteristics.
+                    </p>
+                </div>
+                <h2 class="section-title">Speaker no sound error</h2>
+                <div class="section-content">
+                    <p>
+                        After integrating the drum grid with the audio bus master state machine and loading it onto the FPGA, we initially got no sound from the speaker at all.
+                    </p>
+                    <p>
+                        This issue was debugged by mapping internal signals to the LEDs on the FPGA board. We displayed fifo_space and mem_reset on LEDR to confirm that the FIFO was being read correctly and that KEY[1] was triggering the memory initialization. We also mapped the top bits of center_ampl to LEDs to verify whether the drum computation was producing nonzero values.
+                    </p>
+                    <p>
+                        When debugging, we found multiple overlapping issues. First, we had two always blocks both assigning to the reset signal, which caused a multiple-driver conflict in Verilog. The last non-blocking assignment wins, so one block’s reset logic was silently overriding the other. We resolved this by merging the rho_eff update, reset control, and audio state machine into a single always block.
+                    </p>
+                    <p>
+                        Second, the audio output was using center_ampl << 14 to convert the 18-bit drum amplitude to a 32-bit audio word, but this loses the sign bit for negative amplitudes, turning them into very large positive values and producing distorted or silent output. We fixed this with proper sign-extended concatenation, and while doing so, reorganized the indexing and shifted the 18-bit value up to fill most of the 32-bit audio word to produce a louder sound (the peak center_ampl value was originally about 14336). There also appeared to be a subtle Verilog syntax error where we used parentheses instead of curly braces for a concatenation. In Verilog, parentheses create a comma expression that evaluates to the last operand, which happened to be 12’b0, so the audio output was always near-zero.
+                    </p>
+                    <p>
+                        Fixing all of the above issues allowed us to hear audible sound from the speaker.
+                    </p>
+                </div>
+                <h2 class="section-title">Partial sound cut off error</h2>
+                <div class="section-content">
+                    <figure class="content-figure">
+                        <img src="./images/fig18.jpg" alt="30x30 1/3 Oscilloscope Wave">
+                        <figcaption><strong>Figure 18:</strong> 30x30 1/3 Oscilloscope Wave</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig19.jpg" alt="50x50 1/3 Oscilloscope Wave">
+                        <figcaption><strong>Figure 19:</strong> 50x50 1/3 Oscilloscope Wave</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig20.jpg" alt="60x60 1/3 Oscilloscope Wave">
+                        <figcaption><strong>Figure 20:</strong> 60x60 1/3 Oscilloscope Wave</figcaption>
+                    </figure>
+                    <p>
+                        Even after getting sound working, we noticed that the drum sound was very short and cut off abruptly. On the oscilloscope, the waveform showed only about one or two peaks before dropping to zero. We probed the audio output at 500mV/div and 1.00ms/div, and could see that the waveform decayed much faster than the damping coefficient would predict.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig21.jpg" alt="30x30 Oscilloscope Wave">
+                        <figcaption><strong>Figure 21:</strong> 30x30 Oscilloscope Wave</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig22.jpg" alt="30x30 Oscilloscope Wave">
+                        <figcaption><strong>Figure 22:</strong> 30x30 Oscilloscope Wave</figcaption>
+                    </figure>
+                    <p>
+                        For the 60x60 drum, we also noticed high-frequency noise oscillations after the initial peak, which turned out to be caused by the state machine accessing M10K addresses beyond the allocated MAX_ROWS.
+                    </p>
+                    <p>
+                        The root cause was a critical memory corruption bug in the column state machine. After the state machine finished computing all rows and set done_reg high, it stayed in state 3 and continued executing every clock cycle. This meant that j kept incrementing past the valid range, the write enables stayed high, and the state machine was writing garbage values to M10K addresses well beyond the allocated memory. For the first 127 audio samples, the audio bus master consumed samples fast enough (the 128-deep FIFO had plenty of space) that reset arrived quickly and the corruption was minimal. But once the FIFO filled up and the audio state machine had to wait for space, the column state machines sat in state 3 for hundreds or thousands of cycles with write enables still on, completely destroying the drum state stored in M10K.
+                    </p>
+                    <p>
+                        We confirmed this using SignalTap, where we could see the center_ampl value drop to zero as soon as the FIFO filled and the state machine had to wait for buffer space.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig23.png" alt="The signal tap output, showing the FIFO error">
+                        <figcaption><strong>Figure 23:</strong> The signal tap output, showing the FIFO error</figcaption>
+                    </figure>
+                    <p>
+                        The fix was to add a state 4 (idle buffer state) that disables write enables, keeps done_reg high, and does nothing until reset arrives. This small change completely fixed the sound quality — the drum now rang for the expected duration with a smooth decay envelope.
+                    </p>
+                    <p>
+                        When testing our working system, we observed that pressing the button too quickly produced very harsh, distorted sound. We added a simple debounce mechanism for KEY[1] so that pressing the button too quickly would not trigger multiple re-initializations before the drum had finished computing.
+                    </p>
+                </div>
+                <h2 class="section-title">Nonlinear rho effect</h2>
+                <div class="section-content">
+                    <p>
+                        For the Week 1 checkoff, we ran the provided C code on the HPS to produce audio from a 30x30 drum and modified it to include the nonlinear rho_eff calculation. The nonlinear rho effect simulates the amplitude-dependent damping and pitch-glide characteristic of real drum physics. After each full drum update, rho_eff is recomputed using the center node amplitude and clamped below 0.5 to satisfy the Courant stability condition, as described in the Mathematical Design section. This causes the pitch to start higher when the drum is struck hard and glide downward as the amplitude decays.
+                    </p>
+                    <p>
+                        One issue we encountered during the C implementation was that because we used too many multiplies (instead of carefully using shifts in place of multiplies), our ARM computation was extremely slow. It was not able to meet the 20.83 microsecond audio sample period deadline, so there was no sound coming from the speaker. We had to decrease the drum size from 30x30 to around 24x24 to hear a drum sound with the nonlinear effect. When implementing the Verilog version, we were much more careful about our logic and arithmetic choices, finishing the computation well before the deadline while using the fewest resources possible.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="result">
+                <h2 class="section-title">Results and Analysis</h2>
+                <div class="section-content">
+                    <figure class="content-figure">
+                        <img src="./images/fig24.png" alt="Module Instantiation Tree">
+                        <figcaption><strong>Figure 24:</strong> Module Instantiation Tree</figcaption>
+                    </figure>
+                    <p>
+                        Each column of the drum requires 2 M10K blocks (one for center current, one for center previous) and 1 DSP multiplier (for the rho multiplication in the rho_sum_module). The width of our drum is limited the number of DSP multipliers available, with each column requiring one multiply per update cycle. The height of the drum is limited by the number of clock cycles available within the 20.83 microsecond audio sample period (1/48000 seconds).
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig25.png" alt="Width height limitation diagram">
+                        <figcaption><strong>Figure 25:</strong> Width height limitation diagram</figcaption>
+                    </figure>
+                    <p>
+                        With 60 columns instantiated (MAX_COLS = 60), the drum consumes 120 M10K blocks out of 397 available and 60 DSP blocks out of 87 available.
+                    </p>
+                    <p>
+                        The M10K synthesis attribute /* synthesis ramstyle = "no_rw_check, M10K" */ ensures that the compiler maps the memory arrays to dedicated M10K blocks rather than implementing them in logic elements. Similarly, the DSP multstyle attribute (* multstyle = "dsp") ensures that multiplications are mapped to dedicated DSP blocks rather than being implemented in general-purpose logic.
+                    </p>
+                    <p>
+                        One significant resource issue we encountered was with ALM (Adaptive Logic Module) usage. The damping coefficient T is taken as a PIO input so it can be adjusted at runtime, but this means every right-shift by T in the compute module becomes a dynamic shift (a barrel shifter) rather than a fixed-distance shift. Each dynamic shift synthesizes into a multiplexer tree that selects among up to 64 possible shift amounts, and each column’s compute module contains three T-dependent shift operations (rho_sum &gt;&gt;&gt; T, u_nm1 &gt;&gt;&gt; (T-1), and u_nm1 &gt;&gt;&gt; (T&lt;&lt;1)). With 86 columns, this results in 258 barrel shifters, which consumed a very large number of ALMs. Hard-coding T to a constant value (e.g., T = 10) would replace every barrel shifter with simple wire routing (zero logic), freeing up a massive number of ALMs and allowing us to instantiate more columns. However, we kept T as a PIO input for the flexibility of adjusting damping at runtime.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig26.png" alt="Resource usage on the chip">
+                        <figcaption><strong>Figure 26:</strong> Resource usage on the chip</figcaption>
+                    </figure>
+                    <figure class="content-figure">
+                        <img src="./images/fig27.png" alt="Chip planner diagram">
+                        <figcaption><strong>Figure 27:</strong> Chip planner diagram</figcaption>
+                    </figure>
+                </div>
+            </section>
+            <section class="project-section" id="timing">
+                <h2 class="section-title">Drum Computation Time</h2>
+                <div class="section-content">
+                    <p>
+                        The FPGA computes one full drum update in 3 + N clock cycles, where 3 is the pipeline priming phase and N is the number of rows. Since all columns operate in parallel, the column count does not affect computation time. At 50 MHz (20 ns per cycle), the computation time for various grid sizes is summarized in the table below:
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig28.png" alt="Table 1 diagram">
+                        <figcaption><strong>Figure 28:</strong> Table 1 diagram</figcaption>
+                    </figure>
+                    <p>
+                        For comparison, the HPS running the provided C code with -O3 optimization can compute a 30x30 drum (900 nodes) in approximately 20 microsecond, barely fitting within the audio deadline of 20.83 microsecond. With the nonlinear rho calculation enabled, our HPS can only manage about 24x24 nodes (576 nodes) in real time.
+                    </p>
+                    <p>
+                        The FPGA achieves a speedup of roughly 30x for a 30x30 drum (0.66 microseconds for 30x30 drum). The FPGA’s massive parallelism makes it possible to update thousands of nodes in a fraction of the time the HPS would need for a much smaller, 30x30 drum.
+                    </p>
+                    <p>
+                        The theoretical maximum drum height, limited only by the audio deadline, would be.... In practice, the limiting factor is M10K memory depth (512 addresses per block) and total M10K count (397 blocks / 2 per column = 198 max columns). So a carefully optimized design could theoretically support a drum of up to 198 columns × 512 rows = 101,376 nodes, all computed within the 20.83 µs audio sample period. Our current design uses 86 columns and 86 rows, because we didn’t make the shift optimization for rho calculation.
+                    </p>
+                    <p>
+                        The FPGA’s massive parallelism makes it possible to update thousands of nodes in a fraction of the time the HPS would need for a much smaller grid.
+                    </p>
+                </div>
+            </section>
+            <section class="project-section" id="sound">
+                <h2 class="section-title">Different sound</h2>
+                <div class="section-content">
+                    <p>
+                        Configurable PIO parameters makes producing distinct audible effects very easy. Increasing T (damping shift) makes the drum ring longer because the damping per timestep is weaker (2-T gets smaller). Increasing <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mi>h</mi><msub><mi>o</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">rho_0</annotation></semantics></math> raises the pitch because the wave propagation speed increases, but it must stay below 0.5 for stability. The <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>i</mi><mi>o</mi><mi>n</mi></mrow></msub><annotation encoding="application/x-tex">G_{tension}</annotation></semantics></math> parameter controls pitch glide. A smaller shift value (stronger nonlinear coupling) produces a more pronounced downward pitch sweep when the drum is struck hard, while a larger shift value (weaker coupling) produces a more constant tone. The init_step parameter controls the initial amplitude, with init_step = 10 being the sweet spot for a 30x30 drum, producing an initial peak of about 14,000 in 1.17 fixed point. For bigger drums, init_step should be decreased to avoid disruptive sound due to fix-point overflow. The rho_sum_module internally computes u &lt;&lt; 1 (doubling), so big jump in init_step will easily cause the center peak value to exceed the 18-bit signed maximum of 131,071.
+                    </p>
+                    <figure class="content-figure">
+                        <img src="./images/fig29.png" alt="Power spectrum of 30x30 drum diagram">
+                        <figcaption><strong>Figure 29:</strong> Power spectrum of 30x30 drum diagram</figcaption>
+                    </figure>
+                </div>
+            </section>
+            <section class="project-section" id="conclusion">
+                <h2 class="section-title">Conclusion</h2>
+                <div class="section-content">
+                    <p>
+                        In this project, we successfully designed and implemented a hardware-accelerated 2D drum synthesis simulation on the FPGA, with interactive control provided by the HPS and real-time audio generation based on the amplitude of the drum in the simulation. The drum synthesis computation was executed entirely in hardware using 1.17 signed fixed-point arithmetic, while multiple parallel iterator modules and M10K memory blocks enabled efficient audio sample generation.
+                    </p>
+                    <p>
+                        Through designing this project, we strengthened our understanding of fixed-point computation, memory architecture using M10K blocks, parallel hardware design, and HPS–FPGA communication via memory-mapped PIO interfaces, with an added focus on optimizing the drum design to make the best use of the limited hardware resources available. Our analysis of the drum confirmed that the waveform and sound created by the drum matched what is expected, and the
+                    </p>
+                    <p>
+                        Overall, this project demonstrated the effectiveness of FPGA-based parallel computation for accelerating iterative computation algorithms and provided practical experience integrating hardware design, software control, and audio output into a complete interactive system. This project provided an opportunity to directly interact with the FPGA resources, showing how different design choices allow for better resource distribution when attempting to reach the maximum possible performance for the FPGA. Moving forward to the final project, we expect to use many of the concepts that we interacted with in this project, since our final project follows a similar structure of iterative computation over a large memory region.
+                    </p>
+                </div>
+            </section>
+        </article>
+    </main>
+    <footer id="footer">
+        <div class="footer-content">
+            <p class="copyright">Copyright © Michelle Yang 2026</p>
+            <div class="footer-icons">
+                <a href="https://www.linkedin.com/in/michelle-yang-63080225b/" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="LinkedIn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+                    </svg>
+                </a>
+                <a href="mailto:yangmichelle1121@gmail.com" class="icon-link" aria-label="Email">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="4" width="20" height="16" rx="2"/>
+                        <path d="M22 6l-10 7L2 6"/>
+                    </svg>
+                </a>
+                <a href="https://github.com/myang1121" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="GitHub">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+    </footer>
+    <script src="./js/script.js"></script>
+</body>
+</html>

@@ -15,11 +15,11 @@
                 <h1 class="nav-title">Michelle Yang</h1>
             </div>
             <div class="nav-right">
-                <a class="nav-link active" href="#" target="_blank" rel="noopener noreferrer">Projects</a>
-                <a class="nav-link" href="notes.html" target="_blank" rel="noopener noreferrer">Notes</a>
-                <a class="nav-link" href="blog.html" target="_blank" rel="noopener noreferrer">Blog</a>
-                <a class="nav-link" href="about.html" target="_blank" rel="noopener noreferrer">About</a>
-                <a class="nav-link" href="others.html" target="_blank" rel="noopener noreferrer">Others</a>
+                <a class="nav-link active" href="#">Projects</a>
+                <a class="nav-link" href="notes.html">Notes</a>
+                <a class="nav-link" href="blog.html">Blog</a>
+                <a class="nav-link" href="about.html">About</a>
+                <a class="nav-link" href="others.html">Others</a>
             </div>
         </nav>
     </header>
@@ -33,11 +33,14 @@
                     </svg>
                 </button>
                 <ul class="dropdown-menu">
+                    <li><a href="#">All</a></li>
                     <li><a href="#">CAD</a></li>
                     <li><a href="#">Computer Architecture</a></li>
                     <li><a href="#">Embedded OS</a></li>
+                    <li><a href="#">FPGA</a></li>
                     <li><a href="#">Microcontroller</a></li>
-                    <li><a href="#">PCB</a></li>
+                    <li><a href="#">Custom PCB</a></li>
+                    <li><a href="#">Robotics</a></li>
                     <li><a href="#">Web Base</a></li>
                 </ul>
             </div>
@@ -49,21 +52,23 @@
                     </svg>
                 </button>
                 <ul class="dropdown-menu">
+                    <li><a href="#">All</a></li>
                     <li><a href="#">2024</a></li>
                     <li><a href="#">2025</a></li>
                     <li><a href="#">2026</a></li>
                 </ul>
             </div>
-            <div class="filter-dropdown wide">
+            <div class="filter-dropdown">
                 <button class="dropdown-button">
-                    <span>Microcontroller</span>
+                    <span>Hardware</span>
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                         <path d="M3 5L6 8L9 5" stroke="currentColor" stroke-width="1.5"/>
                     </svg>
                 </button>
                 <ul class="dropdown-menu">
-                    <li><a href="#">Arduino</a></li>
-                    <li><a href="#">FPGA</a></li>
+                    <li><a href="#">All</a></li>
+                    <li><a href="#">Arduino/AVR</a></li>
+                    <li><a href="#">DE1-SoC</a></li>
                     <li><a href="#">FRDM KL46Z</a></li>
                     <li><a href="#">Raspberry Pi 4</a></li>
                     <li><a href="#">Raspberry Pi Pico</a></li>
@@ -72,13 +77,13 @@
         </div>
         
         <div class="grid-container">
-            <article class="grid-item">
+            <article class="grid-item" data-priority="1" data-type="Microcontroller" data-year="2025" data-hardware="Raspberry Pi Pico">
                 <figure>
                     <img class="project-img" src="./automated_test_equipment/images/board_complete.jpg" alt="automated test equipment">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="./automated_test_equipment/automated_test_equipment.html" target="_blank" rel="noopener noreferrer">Automated Test Equipment</a></h2>
+                        <h2 class="project-title"><a href="./automated_test_equipment/automated_test_equipment.html">Automated Test Equipment</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -96,13 +101,13 @@
                     <p class="project-date">2025/11/10</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-type="Embedded OS" data-year="2025" data-hardware="Raspberry Pi 4">
                 <figure>
-                    <img class="project-img" src="./ping_pong_launcher/images/a.png" alt="ping pong launcher">
+                    <img class="project-img" data-priority="6" src="./ping_pong_launcher/images/a.png" alt="ping pong launcher">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="./ping_pong_launcher/ping_pong_launcher.html" target="_blank" rel="noopener noreferrer">Ping Pong Launcher</a></h2>
+                        <h2 class="project-title"><a href="./ping_pong_launcher/ping_pong_launcher.html">Ping Pong Launcher</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -120,13 +125,13 @@
                     <p class="project-date">2025/11/15</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-priority="2" data-type="Microcontroller" data-year="2025" data-hardware="Raspberry Pi Pico">
                 <figure>
                     <img class="project-img" src="./synthesizing_birdsong/images/fig19.png" alt="synthesizing birdsong spectogram">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="./synthesizing_birdsong/synthesizing_birdsong.html" target="_blank" rel="noopener noreferrer">Synthesizing Birdsong</a></h2>
+                        <h2 class="project-title"><a href="./synthesizing_birdsong/synthesizing_birdsong.html">Synthesizing Birdsong</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -144,13 +149,13 @@
                     <p class="project-date">2025/9/1</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-priority="3" data-type="Microcontroller" data-year="2025" data-hardware="Raspberry Pi Pico">
                 <figure>
                     <img class="project-img" src="./digital_galton_board/images/fig25.png" alt="digital galton board">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="./digital_galton_board/digital_galton_board.html" target="_blank" rel="noopener noreferrer">Digital Galton Board</a></h2>
+                        <h2 class="project-title"><a href="./digital_galton_board/digital_galton_board.html">Digital Galton Board</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -168,13 +173,13 @@
                     <p class="project-date">2025/9/22</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-type="Microcontroller" data-year="2025" data-hardware="Raspberry Pi Pico">
                 <figure>
                     <img class="project-img" src="./pid_helicopter/images/fig1.jpg" alt="1D helicopter arm">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="./pid_helicopter/pid_helicopter.html" target="_blank" rel="noopener noreferrer">PID Control of a 1D Helicopter</a></h2>
+                        <h2 class="project-title"><a href="./pid_helicopter/pid_helicopter.html">PID Control of a 1D Helicopter</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -192,13 +197,13 @@
                     <p class="project-date">2025/10/20</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-type="Microcontroller" data-year="" data-hardware="Arduino/AVR">
                 <figure>
-                    <img class="project-img" src="./cube_craze_robot/images/IMG_6537.jpg" alt="cube-craze-robot-battle-arena">
+                    <img class="project-img" src="./cube_craze_robot/images/IMG_6537.jpg" alt="cube craze robot battle arena">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="cube_craze_robot/cube_craze_robot.html" target="_blank" rel="noopener noreferrer">Cube Craze Robotic Competition (2025)</a></h2>
+                        <h2 class="project-title"><a href="cube_craze_robot/cube_craze_robot.html">Cube Craze Robotic Competition (2025)</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -216,13 +221,13 @@
                     <p class="project-date">Project page under construction...</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-type="Microcontroller, Robotics" data-year="2026" data-hardware="Arduino/AVR">
                 <figure>
                     <img class="project-img" src="./images/fast_robot_rc_car.png" alt="light gray image placeholder">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="https://my394yang.github.io/ece4160_fast_robot/" target="_blank" rel="noopener noreferrer">Fast Robots</a></h2>
+                        <h2 class="project-title"><a href="https://my394yang.github.io/ece4160_fast_robot/">Fast Robots</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -240,13 +245,13 @@
                     <p class="project-date">2026/1/20</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-type="FPGA" data-year="2026" data-hardware="DE1-SoC">
                 <figure>
-                    <img class="project-img" src="./images/lorenz_system.png" alt="light gray image placeholder">
+                    <img class="project-img" data-priority="5" src="./images/lorenz_system.png" alt="light gray image placeholder">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="#" target="_blank" rel="noopener noreferrer">Hardware ODE solver with HPS control</a></h2>
+                        <h2 class="project-title"><a href="./lorenz_attractor/lorenz_attractor.html">Lorenz Attractor Visualizer</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -264,13 +269,61 @@
                     <p class="project-date">Project page under construction...</p>
                 </div>
             </article>
-            <article class="grid-item">
+            <article class="grid-item" data-priority="4" data-type="FPGA" data-year="2026" data-hardware="DE1-SoC">
                 <figure>
-                    <img class="project-img" src="./images/d9d9d9_img_placeholder.png" alt="light gray image placeholder">
+                    <img class="project-img" src="./images/mandelbrot_set.jpg" alt="mandelbrot set">
                 </figure>
                 <div class="project-info">
                     <div class="project-title-row">
-                        <h2 class="project-title"><a href="#" target="_blank" rel="noopener noreferrer">Rendering Mandelbrot Set on FPGA</a></h2>
+                        <h2 class="project-title"><a href="./mandelbrot_set/mandelbrot_set.html">Mandelbrot Set Visualizer</a></h2>
+                        <div class="project-icons">
+                            <a href="#" class="icon-link" aria-label="View project">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="11" cy="11" r="8"/>
+                                    <path d="M21 21l-4.35-4.35"/>
+                                </svg>
+                            </a>
+                            <a href="#" class="icon-link" aria-label="GitHub repository">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+                                </svg>
+                            </a>
+                        </div>
+                    </div>
+                    <p class="project-date">Project page under construction...</p>
+                </div>
+            </article>
+            <article class="grid-item" data-type="FPGA" data-year="2026" data-hardware="DE1-SoC">
+                <figure>
+                    <img class="project-img" src="./images/drizzlerator.jpg" alt="before and after drizzle image of Jupiter">
+                </figure>
+                <div class="project-info">
+                    <div class="project-title-row">
+                        <h2 class="project-title"><a href="./drizzlerator/drizzlerator.html">Astrophotographic Superscaling with Drizzle</a></h2>
+                        <div class="project-icons">
+                            <a href="#" class="icon-link" aria-label="View project">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="11" cy="11" r="8"/>
+                                    <path d="M21 21l-4.35-4.35"/>
+                                </svg>
+                            </a>
+                            <a href="#" class="icon-link" aria-label="GitHub repository">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+                                </svg>
+                            </a>
+                        </div>
+                    </div>
+                    <p class="project-date">Project page under construction...</p>
+                </div>
+            </article>
+            <article class="grid-item" data-type="FPGA" data-year="2026" data-hardware="DE1-SoC">
+                <figure>
+                    <img class="project-img" src="./images/drum_synthesizer.jpg" alt="Multiprocessor Drum Synthesis on Cyclone V DE1-SoC FPGA">
+                </figure>
+                <div class="project-info">
+                    <div class="project-title-row">
+                        <h2 class="project-title"><a href="./drum_synthesis/drum_synthesis.html">Multiprocessor Drum Synthesis</a></h2>
                         <div class="project-icons">
                             <a href="#" class="icon-link" aria-label="View project">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -301,20 +354,20 @@
     </main>
     <footer id="footer">
         <div class="footer-content">
-            <p class="copyright">Copyright © Michelle Yang 2025</p>
+            <p class="copyright">Copyright © Michelle Yang 2026</p>
             <div class="footer-icons">
-                <a href="#" class="icon-link" aria-label="LinkedIn">
+                <a href="https://www.linkedin.com/in/michelle-yang-63080225b/" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="LinkedIn">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
                     </svg>
                 </a>
-                <a href="#" class="icon-link" aria-label="Email">
+                <a href="mailto:yangmichelle1121@gmail.com" class="icon-link" aria-label="Email">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="2" y="4" width="20" height="16" rx="2"/>
                         <path d="M22 6l-10 7L2 6"/>
                     </svg>
                 </a>
-                <a href="#" class="icon-link" aria-label="GitHub">
+                <a href="https://github.com/myang1121" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="GitHub">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
                     </svg>
